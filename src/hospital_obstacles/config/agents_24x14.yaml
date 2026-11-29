@@ -1,0 +1,36 @@
+# Dynamic obstacles for the compact 24 x 14 m hospital world (layout "Option A v3").
+# Routes are generated together with the world by tools/make_world_compact.py and
+# checked there to stay >= 0.5 m clear of every wall, bed, shelf and desk.
+# Coordinates are world metres: x right, y up, origin at the bottom-left corner of the hospital.
+# Motion rule: start at the first waypoint, advance `phase` seconds,
+# walk at constant `speed`, reverse at the last waypoint (ping-pong).
+# AI-ASSISTED (Claude): file layout and compact-world routes.
+
+# v8: people walk SLOWLY on purpose (0.20-0.30 m/s, a slow hospital walk) so BEMO (0.30 m/s) can avoid them.
+# To change how fast they walk, edit the speed numbers below (metres per second) and rebuild.
+agents:
+  - {id: 1, kind: staff, speed: 0.30, phase: 0.0, wp: [[3.0, 6.3], [21.0, 6.3]]}      # corridor, eastbound lane
+  - {id: 2, kind: patient, speed: 0.20, phase: 3.1, wp: [[21.0, 7.7], [4.0, 7.7]]}    # corridor, westbound lane
+  - {id: 3, kind: visitor, speed: 0.25, phase: 6.2, wp: [[8.8, 9.8], [11.2, 11.8]]}   # Reception
+  - {id: 4, kind: staff, speed: 0.25, phase: 9.3, wp: [[1.4, 10.3], [5.0, 10.3]],     # Ward
+     # Route is already clear of every bed and desk, so the "fixed" route is identical.
+     wp_fixed: [[1.4, 10.3], [5.0, 10.3]]}
+
+  # v10: more people in BEMO's corridor (same two lanes, different phases) so they really cross its paths
+  - {id: 5, kind: staff, speed: 0.25, phase: 40.0, wp: [[20.0, 7.7], [5.0, 7.7]]}     # corridor, westbound lane
+  - {id: 6, kind: visitor, speed: 0.22, phase: 55.0, wp: [[4.0, 6.3], [19.0, 6.3]]}   # corridor, eastbound lane
+
+  # v10: a walker inside every room (routes kept in the empty middle of each room, away from beds/shelves/desks)
+  - {id: 7, kind: patient, speed: 0.22, phase: 12.0, wp: [[1.8,2.4],[4.6,3.4]]}   # Pharmacy
+  - {id: 8, kind: staff, speed: 0.25, phase: 20.0, wp: [[7.4,2.8],[10.6,3.4]]}   # Laboratory
+  - {id: 9, kind: visitor, speed: 0.22, phase: 8.0, wp: [[13.0,3.3],[16.8,3.0]]}   # Emergency
+  - {id: 10, kind: staff, speed: 0.25, phase: 16.0, wp: [[19.0,3.2],[22.6,3.6]]}   # ICU
+  - {id: 11, kind: patient, speed: 0.20, phase: 25.0, wp: [[2.5,11.2],[5.5,11.6]]}   # Ward
+  - {id: 12, kind: staff, speed: 0.25, phase: 30.0, wp: [[9.0,11.8],[12.6,11.4]]}   # Reception
+  - {id: 13, kind: visitor, speed: 0.22, phase: 35.0, wp: [[15.5,10.8],[21.5,11.4]]}   # Operating Theatre
+
+# Which agents are active in each test scenario (agent ids).
+scenarios:
+  static: []                    # scenario 1: no moving obstacles
+  dynamic: [1, 2, 3]   # corridor + a person in every room
+  high_traffic: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]    # four people; unrelated to delivery-task urgency

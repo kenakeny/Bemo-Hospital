@@ -1,0 +1,40 @@
+# ROS 2 / colcon build artifacts
+build/
+install/
+log/
+COLCON_IGNORE
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# ROS 2 bags & runtime logs
+*.db3
+*.mcap
+*.bag
+rosbags/
+runs/
+*.log
+
+# OS & editor files
+*.lnk
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Backup / scratch files
+*.bak
+*.backup.*

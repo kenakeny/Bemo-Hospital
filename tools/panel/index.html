@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BEMO Control</title>
+<style>
+:root{
+  --bg:#f3f5f2; --panel:#ffffff; --ink:#18201c; --mute:#66726c; --line:#dde2dd; --soft:#eef1ee;
+  --accent:#0f6b5c; --accent-ink:#fff; --warn:#b45309; --emerg:#c01c1c; --ok:#15803d; --shadow:0 1px 2px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#101412; --panel:#1a1f1c; --ink:#e8ece9; --mute:#93a09a; --line:#2b332f; --soft:#232a26;
+    --accent:#3fb39d; --accent-ink:#06201b; --warn:#fb923c; --emerg:#ef4444; --ok:#4ade80; --shadow:none;
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:440px;margin:0 auto;padding:12px 12px 90px;display:grid;gap:12px}
+header{display:flex;align-items:center;justify-content:space-between;padding:4px 2px}
+header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
+#pill{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:99px;background:var(--panel);border:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--mute);transition:all .25s}
+#pill i{width:8px;height:8px;border-radius:50%;background:var(--mute);transition:background .25s}
+#pill.running{color:var(--ok);border-color:var(--ok)} #pill.running i{background:var(--ok)}
+#pill.starting{color:var(--warn);border-color:var(--warn)} #pill.starting i{background:var(--warn);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.25}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:var(--shadow);transition:opacity .25s,filter .25s}
+.card.locked{opacity:.5;filter:grayscale(.4);pointer-events:none}
+.card h2{font-size:11px;text-transform:uppercase;letter-spacing:.9px;color:var(--mute);margin:0 0 10px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0}
+.lbl{font-size:12px;color:var(--mute);flex:0 0 78px}
+.cap{font-size:12px;color:var(--mute);margin:-2px 0 6px}
+select,input[type=text]{flex:1;min-width:0;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);font:inherit;transition:border-color .15s}
+select:focus,input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input[type=range]{flex:1;min-width:0;accent-color:var(--accent);height:26px}
+button{padding:8px 13px;border-radius:9px;border:1px solid var(--line);background:var(--soft);color:var(--ink);font:inherit;cursor:pointer;transition:transform .08s,background .15s,border-color .15s,filter .15s}
+button:hover{border-color:var(--accent)} button:active{transform:scale(.97)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.primary:hover{filter:brightness(1.08)}
+.wide{width:100%;padding:11px;font-size:14.5px}
+.seg{display:flex;flex:1}.seg button{flex:1;border-radius:0;margin-left:-1px;padding:8px 4px;font-size:13px}
+.seg button:first-child{border-radius:9px 0 0 9px;margin-left:0}.seg button:last-child{border-radius:0 9px 9px 0}
+.seg button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600;z-index:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:6px 11px;border-radius:99px;font-size:13px}
+.chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.info{cursor:help;color:var(--accent)}
+.chip.lock::after{content:" 🔒";font-size:11px}
+.emerg{background:transparent;color:var(--emerg);border:1.5px solid var(--emerg);font-weight:700;letter-spacing:.3px}
+.emerg:hover{background:var(--emerg);color:#fff}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;margin-top:10px}
+.kv div{display:flex;justify-content:space-between;border-bottom:1px dashed var(--line);padding:3px 0}
+.kv span:first-child{color:var(--mute)}
+#now{font-size:15px;font-weight:600;min-height:24px}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--soft);border:1px solid var(--line);font-size:12px;margin:3px 4px 0 0}
+.tag.hi{border-color:var(--emerg);color:var(--emerg)}
+details summary{cursor:pointer;color:var(--mute);font-size:12.5px;margin-top:8px}
+#log{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:280px;overflow:auto;margin-top:8px}
+#log div{padding:3px 0;border-bottom:1px solid var(--line)}
+.PREEMPTED,.BLOCKED,.STUCK,.WAITING_FOR_ROUTE{color:var(--warn)} .COMPLETED{color:var(--ok)} .ACCESS_DENIED,.FAILED,.REJECTED{color:var(--emerg)}
+#err{display:none;background:var(--emerg);color:#fff;padding:9px 12px;border-radius:10px;font-size:13px}
+a{color:var(--accent)}
+#toast{position:fixed;left:50%;bottom:18px;transform:translate(-50%,40px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:13.5px;opacity:0;transition:all .25s;pointer-events:none;max-width:90vw;z-index:20}
+#toast.show{opacity:1;transform:translate(-50%,0)} #toast.bad{background:var(--emerg);color:#fff}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
+#modal.show{display:flex;animation:fade .15s}
+@keyframes fade{from{opacity:0}}
+#box{background:var(--panel);border-radius:14px;padding:18px;max-width:380px;width:100%;border:1.5px solid var(--emerg)}
+#box h3{margin:0 0 6px;color:var(--emerg);font-size:17px} #box p{margin:0 0 14px;color:var(--ink)}
+#box .row{margin:0;justify-content:flex-end}
+.danger{background:var(--emerg);color:#fff;border-color:var(--emerg);font-weight:700}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>BEMO Control</h1><span id="pill"><i></i><span id="pillTxt">stopped</span></span></header>
+  <div id="err"></div>
+
+  <section class="card" id="envCard">
+    <h2>1 · Environment</h2>
+    <div class="seg" id="sc"></div>
+    <div class="cap" id="scCap" style="margin-top:6px"></div>
+    <div class="row"><span class="lbl">Obstacles <b id="oTxt">6</b></span><input type="range" id="obs" min="0" max="12" step="1" value="6"></div>
+    <div class="row"><span class="lbl">Layout <span class="info" title="The layout is WHERE the boxes land. New each time = a fresh random arrangement at every launch. Same layout = the exact arrangement for the number you type, so Dijkstra and A* can be compared on identical obstacles.">ⓘ</span></span>
+      <div class="seg" id="lay"><button data-m="new">🎲 New each time</button><button data-m="same">📌 Same layout</button></div></div>
+    <div class="row" id="seedRow" style="display:none"><span class="lbl">Layout #</span><input type="text" id="seed" inputmode="numeric" placeholder="any number, e.g. 42"><button id="dice" title="Pick a random number">🎲</button></div>
+    <div class="cap" id="layCap"></div>
+    <div class="row"><span class="lbl">Algorithm</span><div class="seg" id="alg"></div></div>
+    <div class="row"><span class="lbl">Controller</span><div class="seg" id="ctl"></div></div>
+    <div class="cap">Presets: <a href="#" data-p="dijkstra,pursuit">Dijkstra + Pure Pursuit</a> · <a href="#" data-p="astar,pid">A* + PID</a></div>
+    <div class="row"><button class="primary wide" id="start">Launch Gazebo</button></div>
+    <div class="row" style="margin-top:0"><button class="wide" id="stop">Stop</button></div>
+  </section>
+
+  <section class="card locked" id="orderCard">
+    <h2>2 · Orders <span id="orderHint" style="text-transform:none;letter-spacing:0;font-weight:500"></span></h2>
+    <div class="cap">BEMO only moves when you tell it to. It plans from wherever it is right now.</div>
+    <div class="chips" id="dest"></div>
+    <div class="row"><button class="primary wide" id="send">Send BEMO</button></div>
+    <details><summary>More options</summary>
+      <div class="row"><span class="lbl">Pick up first at</span><select id="pick"></select></div>
+      <div class="row"><span class="lbl">Access</span><select id="auth"></select></div>
+      <div class="row"><button id="demo">Queue the scenario's demo deliveries</button></div>
+    </details>
+  </section>
+
+  <section class="card locked" id="emCard">
+    <h2>Emergency</h2>
+    <div class="row" style="margin-top:0"><span class="lbl">Go to</span><select id="eDest"></select></div>
+    <div class="row"><button class="emerg wide" id="emerg">🚨 Emergency…</button></div>
+    <div class="cap">Needs your approval before anything is sent. BEMO then drops its current delivery, goes to the emergency, and afterwards resumes the interrupted delivery.</div>
+  </section>
+
+  <section class="card locked" id="spCard">
+    <h2>Speed</h2>
+    <div class="row" style="margin-top:0"><span class="lbl"><b id="vTxt">0.35</b> m/s</span><button id="vDown">−</button><input type="range" id="v" step="0.05"><button id="vUp">+</button></div>
+    <div class="chips"><button class="chip" data-v="0.25">Slow</button><button class="chip" data-v="0.35">Normal</button><button class="chip" data-v="0.70">Fast</button><button class="chip" data-v="1.00">Max</button></div>
+    <div class="cap">BEMO slows down near obstacles and brakes earlier at high speed. Above ~0.6 m/s expect it to wait and replan more.</div>
+  </section>
+
+  <section class="card">
+    <h2>Mission</h2>
+    <div id="now">—</div>
+    <div id="queue"></div>
+    <div class="kv">
+      <div><span>Time</span><span id="mT">–</span></div><div><span>Distance</span><span id="mD">–</span></div>
+      <div><span>Replans</span><span id="mR">–</span></div><div><span>Waited</span><span id="mW">–</span></div>
+      <div><span>Forbidden zone</span><span id="mZ">–</span></div><div><span>Layout</span><span id="mL">–</span></div>
+    </div>
+    <details open><summary>Event log</summary><div id="log"></div></details>
+  </section>
+</main>
+
+<div id="toast"></div>
+<div id="modal"><div id="box">
+  <h3>Approve emergency?</h3>
+  <p id="mTxt"></p>
+  <div class="row"><button id="mNo">Cancel</button><button class="danger" id="mYes">Approve emergency</button></div>
+</div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const api = (a, body) => fetch('/api/' + a, {method:'POST', body: JSON.stringify(body || {})}).then(r => r.json());
+const store = { get(k, d){ try { const v = localStorage.getItem('bemo.' + k); return v === null ? d : JSON.parse(v); } catch(e){ return d; } },
+                set(k, v){ try { localStorage.setItem('bemo.' + k, JSON.stringify(v)); } catch(e){} } };
+let meta, running = false, speedTouched = 0, dest = 'Ward', lastHtml = {};
+const sel = { scenario: store.get('scenario','static'), algorithm: store.get('algorithm','dijkstra'), controller: store.get('controller','pursuit') };
+const CAP = { static: 'Random fixed obstacles, no people. BEMO must drive around the boxes.',
+              dynamic: 'Three people walking in the corridors, plus random fixed obstacles.',
+              emergency_reroute: 'Same environment as Dynamic. You trigger the emergency yourself when you are ready.' };
+const nice = n => (n || '').replace('_',' ');
+
+function toast(msg, bad){ const t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : '');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.className = '', 3200); }
+function setHtml(id, html){ if (lastHtml[id] !== html){ lastHtml[id] = html; $(id).innerHTML = html; } }
+function seg(el, values, key, labels){
+  el.innerHTML = '';
+  values.forEach(v => { const b = document.createElement('button'); b.textContent = labels[v] || v;
+    b.onclick = () => { sel[key] = v; store.set(key, v); paint(); }; b.dataset.v = v; el.appendChild(b); });
+}
+function paint(){
+  for (const [id,key] of [['sc','scenario'],['alg','algorithm'],['ctl','controller']])
+    document.querySelectorAll('#'+id+' button').forEach(b => b.classList.toggle('on', b.dataset.v === sel[key]));
+  $('#scCap').textContent = CAP[sel.scenario];
+  document.querySelectorAll('#dest .chip').forEach(b => b.classList.toggle('on', b.dataset.v === dest));
+  $('#send').textContent = 'Send BEMO to ' + nice(dest);
+}
+const reply = (r, ok) => r.ok ? toast(ok) : toast(r.error || 'Refused: BEMO is not cleared for that room. See the event log.', true);
+
+function render(s){
+  const st = s.status || 'stopped';
+  running = st === 'running';
+  $('#pill').className = st; $('#pillTxt').textContent = st === 'starting' ? 'starting Gazebo (~40 s)' : st;
+  for (const id of ['#orderCard','#emCard','#spCard']) $(id).classList.toggle('locked', !running);
+  $('#orderHint').textContent = running ? '' : (st === 'starting' ? 'unlocks when BEMO is ready' : 'launch Gazebo first');
+  $('#start').textContent = (st === 'stopped' || st === 'launch ended') ? 'Launch Gazebo' : 'Restart Gazebo';
+  if (s.error){ $('#err').style.display = 'block'; $('#err').textContent = s.error; }
+  const a = s.active;
+  setHtml('#now', a ? `${nice(a.id)} → <b>${nice(a.target)}</b> ${a.priority>=5?'<span class="tag hi">emergency</span>':''}<span class="tag">${a.stage==='pickup'?'picking up':'delivering'}</span>`
+                    : (running ? 'Idle — waiting for your orders' : '—'));
+  setHtml('#queue', (s.queued || []).map(q => `<span class="tag ${q.priority>=5?'hi':''}">queued: ${nice(q.target)}</span>`).join(''));
+  const m = s.metrics || {};
+  $('#mT').textContent = s.t != null ? Math.round(s.t) + ' s' : '–';
+  $('#mD').textContent = m.distance_m != null ? m.distance_m + ' m' : '–';
+  $('#mR').textContent = m.replans != null ? m.replans : '–';
+  $('#mW').textContent = m.wait_s != null ? m.wait_s + ' s' : '–';
+  $('#mZ').textContent = s.restricted_s != null ? s.restricted_s + ' s' : '–';
+  $('#mL').innerHTML = s.obstacles != null ? s.obstacles + ' boxes · #' + s.seed + ' <a href="#" id="keepLay">keep</a>' : '–';
+  const kl = $('#keepLay'); if (kl) kl.onclick = e => { e.preventDefault(); $('#seed').value = s.seed; layMode('same'); toast('Layout #' + s.seed + ' will be reused at the next launch'); };
+  setHtml('#log', (s.events || []).slice().reverse().map(e => `<div class="${e[1]}">${Math.round(e[0])} s · ${e[1]} ${e[2]==='-'?'':e[2]} — ${e[3]}</div>`).join(''));
+  if (s.speed != null && Date.now() - speedTouched > 1500){ $('#v').value = s.speed; $('#vTxt').textContent = (+s.speed).toFixed(2); }
+}
+async function poll(){
+  try { render(await (await fetch('/api/state')).json()); } catch(e){ $('#pillTxt').textContent = 'panel offline'; }
+  setTimeout(poll, 400);
+}
+
+async function init(){
+  meta = await (await fetch('/api/meta')).json();
+  if (meta.error){ $('#err').style.display = 'block'; $('#err').textContent = meta.error; }
+  seg($('#sc'), meta.scenarios, 'scenario', {static:'Static', dynamic:'Dynamic', emergency_reroute:'Emergency'});
+  seg($('#alg'), meta.algorithms, 'algorithm', {dijkstra:'Dijkstra', astar:'A*'});
+  seg($('#ctl'), meta.controllers, 'controller', {pursuit:'Pure Pursuit', pid:'PID'});
+  const names = Object.keys(meta.places).filter(n => n !== 'Dock');
+  $('#dest').innerHTML = names.map(n => `<button class="chip ${meta.restricted[n] ? 'lock' : ''}" data-v="${n}">${nice(n)}</button>`).join('');
+  document.querySelectorAll('#dest .chip').forEach(b => b.onclick = () => { dest = b.dataset.v; paint(); });
+  $('#eDest').innerHTML = names.map(n => `<option value="${n}">${nice(n)}${meta.restricted[n] ? ' (restricted)' : ''}</option>`).join('');
+  $('#pick').innerHTML = '<option value="">— none (go straight there) —</option>' + names.map(n => `<option value="${n}">${nice(n)}</option>`).join('');
+  const AUTHN = {auto:'auto (what the places need)', 1:'1 · ordinary (ICU / OT closed)', 2:'2 · ICU allowed', 3:'3 · ICU + OT allowed', 0:'0 · override (all open)'};
+  $('#auth').innerHTML = ['auto',1,2,3,0].map(a => `<option value="${a}">${AUTHN[a]}</option>`).join('');
+  $('#eDest').value = 'Ward';
+  $('#obs').max = meta.max_obstacles; $('#obs').value = store.get('obs', 6); $('#oTxt').textContent = $('#obs').value;
+  $('#seed').value = store.get('seed', ''); layMode(store.get('layMode', 'new'));
+  $('#v').min = meta.speed[0]; $('#v').max = meta.speed[1]; $('#v').value = 0.35;
+  paint(); poll();
+}
+const LAYCAP = {new:'Every launch drops the boxes in a new random arrangement.',
+  same:'The same number always gives the same arrangement. Use it to compare Dijkstra and A* fairly.'};
+function layMode(m){ store.set('layMode', m); document.querySelectorAll('#lay button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  $('#seedRow').style.display = m === 'same' ? '' : 'none';
+  if (m === 'same' && !$('#seed').value) $('#seed').value = Math.floor(Math.random() * 900000) + 1;
+  store.set('seed', $('#seed').value); $('#layCap').textContent = LAYCAP[m]; }
+document.querySelectorAll('#lay button').forEach(b => b.onclick = () => layMode(b.dataset.m));
+const setSpeed = v => { v = Math.max(meta.speed[0], Math.min(meta.speed[1], +v)); speedTouched = Date.now();
+  $('#v').value = v; $('#vTxt').textContent = v.toFixed(2); api('speed', {speed:v}); };
+
+$('#obs').oninput = e => { $('#oTxt').textContent = e.target.value; store.set('obs', +e.target.value); };
+$('#seed').oninput = e => store.set('seed', e.target.value);
+$('#dice').onclick = () => { $('#seed').value = Math.floor(Math.random() * 900000) + 1; store.set('seed', $('#seed').value); };
+$('#start').onclick = async () => {
+  const r = await api('start', {...sel, speed:+$('#v').value, obstacles:+$('#obs').value, seed: store.get('layMode','new') === 'same' ? (+$('#seed').value || 0) : 0});
+  r.ok ? toast('Launching Gazebo… orders unlock in about 40 s') : toast(r.error || 'Could not start', true);
+};
+$('#stop').onclick = () => api('stop').then(() => toast('Stopped'));
+$('#send').onclick = async () => {
+  const r = await api('go', {destination: dest, pickup: $('#pick').value, authorization: $('#auth').value, priority: 1});
+  reply(r, 'Order sent: BEMO → ' + nice(dest));
+};
+$('#demo').onclick = async () => { const r = await api('demo'); reply(r, 'Queued ' + (r.sent || 0) + ' demo deliveries'); };
+$('#v').oninput = e => setSpeed(e.target.value);
+$('#vUp').onclick = () => setSpeed(+$('#v').value + 0.05); $('#vDown').onclick = () => setSpeed(+$('#v').value - 0.05);
+document.querySelectorAll('[data-v].chip').forEach(b => { if (b.closest('#spCard')) b.onclick = () => setSpeed(+b.dataset.v); });
+document.querySelectorAll('[data-p]').forEach(a => a.onclick = e => { e.preventDefault();
+  [sel.algorithm, sel.controller] = a.dataset.p.split(','); store.set('algorithm', sel.algorithm); store.set('controller', sel.controller); paint(); });
+
+// emergency needs an explicit approval
+const modal = $('#modal');
+$('#emerg').onclick = () => { $('#mTxt').textContent = `BEMO will drop its current delivery and drive to ${nice($('#eDest').value)} now. The interrupted delivery resumes afterwards.`; modal.classList.add('show'); $('#mNo').focus(); };
+$('#mNo').onclick = () => modal.classList.remove('show');
+modal.onclick = e => { if (e.target === modal) modal.classList.remove('show'); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') modal.classList.remove('show'); });
+$('#mYes').onclick = async () => {
+  modal.classList.remove('show');
+  const r = await api('emergency', {destination: $('#eDest').value, authorization: $('#auth').value, approved: true});
+  reply(r, 'Emergency approved and sent → ' + nice($('#eDest').value));
+};
+init();
+</script>
+</body>
+</html>

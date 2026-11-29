@@ -1,0 +1,752 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<robot name="bemo">
+  <material name="hospital_white">
+    <color rgba="0.97 0.98 0.99 1"/>
+  </material>
+  <material name="teal">
+    <color rgba="0.16 0.70 0.70 1"/>
+  </material>
+  <material name="edge">
+    <color rgba="0.10 0.53 0.55 1"/>
+  </material>
+  <material name="screen">
+    <color rgba="0.71 0.91 0.75 1"/>
+  </material>
+  <material name="dark">
+    <color rgba="0.07 0.18 0.25 1"/>
+  </material>
+  <material name="blue">
+    <color rgba="0.09 0.27 0.60 1"/>
+  </material>
+  <material name="red">
+    <color rgba="0.88 0.16 0.18 1"/>
+  </material>
+  <material name="green">
+    <color rgba="0.18 0.69 0.30 1"/>
+  </material>
+  <material name="yellow">
+    <color rgba="0.98 0.79 0.22 1"/>
+  </material>
+  <material name="black">
+    <color rgba="0.03 0.05 0.07 1"/>
+  </material>
+  <material name="gray">
+    <color rgba="0.26 0.30 0.34 1"/>
+  </material>
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="12"/>
+      <inertia ixx="1.109" iyy="0.8906000000000001" izz="0.3434000000000001" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <link name="body_shell">
+    <inertial>
+      <mass value="0.01"/>
+      <inertia ixx="0.00001" iyy="0.00001" izz="0.00001" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.00000000 0.00000000 0.00000000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <box size="0.53 0.25 0.91"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <collision>
+      <origin xyz="0.00000000 0.00000000 0.00000000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <box size="0.53 0.25 0.91"/>
+      </geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.00000000 -0.24500000 0.00000000" rpy="1.57079633 0.00000000 1.57079633"/>
+      <geometry>
+        <cylinder radius="0.02" length="0.255"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <visual>
+      <origin xyz="0.00000000 0.24500000 0.00000000" rpy="1.57079633 0.00000000 1.57079633"/>
+      <geometry>
+        <cylinder radius="0.02" length="0.255"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <visual>
+      <origin xyz="0.00000000 0.00000000 -0.43500000" rpy="1.57079633 0.00000000 1.57079633"/>
+      <geometry>
+        <cylinder radius="0.02" length="0.255"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <visual>
+      <origin xyz="0.00000000 0.00000000 0.43500000" rpy="1.57079633 0.00000000 1.57079633"/>
+      <geometry>
+        <cylinder radius="0.02" length="0.255"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.00000000 -0.24500000 -0.43500000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.022"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.00000000 -0.24500000 0.43500000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.022"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <visual>
+      <origin xyz="0.00000000 0.24500000 -0.43500000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.022"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <visual>
+      <origin xyz="0.00000000 0.24500000 0.43500000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.022"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <visual>
+      <origin xyz="0.13100000 -0.00000000 0.20500000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <box size="0.435 0.009 0.355"/>
+      </geometry>
+      <material name="edge"/>
+    </visual>
+    <visual>
+      <origin xyz="0.13800000 -0.00000000 0.20500000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <box size="0.405 0.01 0.325"/>
+      </geometry>
+      <material name="screen"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15000000 -0.10500000 0.25000000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.019"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15000000 0.10500000 0.25000000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.019"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.13700000 -0.13300000 -0.18500000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <box size="0.12 0.012 0.035"/>
+      </geometry>
+      <material name="blue"/>
+    </visual>
+    <visual>
+      <origin xyz="0.14500000 -0.13300000 -0.18500000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <box size="0.035 0.012 0.12"/>
+      </geometry>
+      <material name="blue"/>
+    </visual>
+    <visual>
+      <origin xyz="0.14100000 0.13500000 -0.16000000" rpy="1.57079633 0.00000000 1.57079633"/>
+      <geometry>
+        <cylinder radius="0.032" length="0.018"/>
+      </geometry>
+      <material name="red"/>
+    </visual>
+    <visual>
+      <origin xyz="0.14100000 0.07000000 -0.23500000" rpy="1.57079633 0.00000000 1.57079633"/>
+      <geometry>
+        <cylinder radius="0.027" length="0.018"/>
+      </geometry>
+      <material name="green"/>
+    </visual>
+    <visual>
+      <origin xyz="0.14100000 0.18600000 -0.25500000" rpy="1.57079633 0.00000000 1.57079633"/>
+      <geometry>
+        <cylinder radius="0.02" length="0.018"/>
+      </geometry>
+      <material name="yellow"/>
+    </visual>
+    <visual>
+      <origin xyz="0.13600000 0.04000000 -0.35000000" rpy="0.00000000 0.00000000 1.92079633"/>
+      <geometry>
+        <box size="0.009 0.007 0.052"/>
+      </geometry>
+      <material name="dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0.13600000 0.05800000 -0.35000000" rpy="0.00000000 0.00000000 1.92079633"/>
+      <geometry>
+        <box size="0.009 0.007 0.052"/>
+      </geometry>
+      <material name="dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0.13600000 0.07600000 -0.35000000" rpy="0.00000000 0.00000000 1.92079633"/>
+      <geometry>
+        <box size="0.009 0.007 0.052"/>
+      </geometry>
+      <material name="dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0.13600000 0.09400000 -0.35000000" rpy="0.00000000 0.00000000 1.92079633"/>
+      <geometry>
+        <box size="0.009 0.007 0.052"/>
+      </geometry>
+      <material name="dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0.13600000 0.11200000 -0.35000000" rpy="0.00000000 0.00000000 1.92079633"/>
+      <geometry>
+        <box size="0.009 0.007 0.052"/>
+      </geometry>
+      <material name="dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0.13400000 -0.11500000 -0.34500000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <box size="0.08 0.006 0.018"/>
+      </geometry>
+      <material name="dark"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.13200000 0.00000000 -0.05000000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <box size="0.35 0.01 0.31"/>
+      </geometry>
+      <material name="edge"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.13900000 0.00000000 -0.05000000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <box size="0.3 0.012 0.255"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.15200000 0.00000000 0.08000000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <box size="0.09 0.018 0.02"/>
+      </geometry>
+      <material name="dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 -0.07500000 0.15000000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 -0.06750000 0.14278000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 -0.06000000 0.13632000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 -0.05250000 0.13062000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 -0.04500000 0.12568000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 -0.03750000 0.12150000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 -0.03000000 0.11808000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 -0.02250000 0.11542000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 -0.01500000 0.11352000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 -0.00750000 0.11238000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 -0.00000000 0.11200000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 0.00750000 0.11238000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 0.01500000 0.11352000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 0.02250000 0.11542000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 0.03000000 0.11808000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 0.03750000 0.12150000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 0.04500000 0.12568000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 0.05250000 0.13062000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 0.06000000 0.13632000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 0.06750000 0.14278000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.15100000 0.07500000 0.15000000" rpy="0.00000000 0.00000000 1.57079633"/>
+      <geometry>
+        <sphere radius="0.0065"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+  </link>
+  <joint name="body_shell_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="body_shell"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="left_arm">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.15"/>
+      <inertia ixx="6.250000000000001e-05" iyy="0.00043625" izz="0.00043625" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 -0.108 -0.030" rpy="1.57079632679 0 0"/>
+      <geometry>
+        <cylinder radius="0.024" length="0.18"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.215 -0.055" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="0.034"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+  </link>
+  <joint name="left_arm_joint" type="fixed">
+    <parent link="body_shell"/>
+    <child link="left_arm"/>
+    <origin xyz="-0.00000000 -0.25500000 0.02000000" rpy="0 0 0"/>
+  </joint>
+  <link name="right_arm">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.15"/>
+      <inertia ixx="6.250000000000001e-05" iyy="0.00043625" izz="0.00043625" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0.108 -0.030" rpy="1.57079632679 0 0"/>
+      <geometry>
+        <cylinder radius="0.024" length="0.18"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0.215 -0.055" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="0.034"/>
+      </geometry>
+      <material name="teal"/>
+    </visual>
+  </link>
+  <joint name="right_arm_joint" type="fixed">
+    <parent link="body_shell"/>
+    <child link="right_arm"/>
+    <origin xyz="0.00000000 0.25500000 0.02000000" rpy="0 0 0"/>
+  </joint>
+  <!-- Decorative BMO-style legs aligned above the drive wheels.
+       Visual-only: do not add collision or interfere with wheel physics. -->
+  <link name="left_wheel_leg">
+    <inertial>
+      <mass value="0.01"/>
+      <inertia ixx="0.00001" iyy="0.00001" izz="0.00001" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.035" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.047" length="0.18"/></geometry>
+      <material name="teal"/>
+    </visual>
+  </link>
+  <joint name="left_wheel_leg_joint" type="fixed">
+    <parent link="body_shell"/>
+    <child link="left_wheel_leg"/>
+    <origin xyz="0 0.265 -0.490" rpy="0 0 0"/>
+  </joint>
+  <link name="right_wheel_leg">
+    <inertial>
+      <mass value="0.01"/>
+      <inertia ixx="0.00001" iyy="0.00001" izz="0.00001" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.035" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.047" length="0.18"/></geometry>
+      <material name="teal"/>
+    </visual>
+  </link>
+  <joint name="right_wheel_leg_joint" type="fixed">
+    <parent link="body_shell"/>
+    <child link="right_wheel_leg"/>
+    <origin xyz="0 -0.265 -0.490" rpy="0 0 0"/>
+  </joint>
+  <link name="left_wheel">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1.0"/>
+      <inertia ixx="0.00319375" iyy="0.00605" izz="0.00319375" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0"/>
+      <geometry>
+        <cylinder radius="0.11" length="0.045"/>
+      </geometry>
+      <material name="gray"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0"/>
+      <geometry>
+        <cylinder radius="0.11" length="0.045"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_wheel_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="left_wheel"/>
+    <origin xyz="0 0.265 -0.65" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <link name="right_wheel">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1.0"/>
+      <inertia ixx="0.00319375" iyy="0.00605" izz="0.00319375" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0"/>
+      <geometry>
+        <cylinder radius="0.11" length="0.045"/>
+      </geometry>
+      <material name="gray"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5707963267948966 0 0"/>
+      <geometry>
+        <cylinder radius="0.11" length="0.045"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_wheel_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="right_wheel"/>
+    <origin xyz="0 -0.265 -0.65" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <link name="hospital_nurse_cap">
+    <inertial>
+      <origin xyz="0 0 0"/>
+      <mass value="0.01"/>
+      <inertia ixx="0.00001" iyy="0.00001" izz="0.00001" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.000 0.000 0.000" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.225 0.345 0.025"/>
+      </geometry>
+      <material name="hospital_white"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.010 0.000 0.050" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.125 0.285 0.090"/>
+      </geometry>
+      <material name="hospital_white"/>
+    </visual>
+    <visual>
+      <origin xyz="0.055 0.000 0.056" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.010 0.028 0.061"/>
+      </geometry>
+      <material name="red"/>
+    </visual>
+    <visual>
+      <origin xyz="0.057 0.000 0.056" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.011 0.068 0.025"/>
+      </geometry>
+      <material name="red"/>
+    </visual>
+  </link>
+  <joint name="hospital_nurse_cap_joint" type="fixed">
+    <parent link="body_shell"/>
+    <child link="hospital_nurse_cap"/>
+    <origin xyz="0 0 0.480" rpy="0 0 0"/>
+  </joint>
+  <!-- ARC-style passive support: invisible, friction-minimized spherical caster.
+       Wheels bottom = -0.65 - 0.11 = -0.76 relative to base_link.
+       Caster bottom = -0.715 - 0.045 = -0.76, level with the wheels.
+       Rear is -X; front (BEMO face) is +X. -->
+  <link name="rear_caster">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1"/>
+      <inertia ixx="0.000081" iyy="0.000081" izz="0.000081" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <collision>
+      <geometry><sphere radius="0.045"/></geometry>
+    </collision>
+  </link>
+  <joint name="rear_caster_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="rear_caster"/>
+    <origin xyz="-0.20 0 -0.715" rpy="0 0 0"/>
+  </joint>
+  <!-- Invisible FRONT anti-tip support. Together with the rear support,
+       this prevents forward/backward pitching around the powered wheel axle.
+       Only the two powered wheels have visible geometry. -->
+  <link name="front_caster">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1"/>
+      <inertia ixx="0.000081" iyy="0.000081" izz="0.000081" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <collision>
+      <geometry><sphere radius="0.045"/></geometry>
+    </collision>
+  </link>
+  <joint name="front_caster_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="front_caster"/>
+    <origin xyz="0.20 0 -0.715" rpy="0 0 0"/>
+  </joint>
+  <!-- ===== Added for Labs 2-3 (odometry / SLAM) ===== -->
+  <!-- base_footprint: planar frame on the floor under base_link. Wheel bottom is
+       0.76 m below base_link, so the footprint sits at z = -0.76. -->
+  <link name="base_footprint"/>
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0.76" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 2D LiDAR: puck mounted 0.16 m ahead of base_link (front face of the shell is
+       at x = +0.125), 0.40 m below base_link = 0.36 m above the floor.
+       270 deg field of view so the beams behind the sensor do not hit the body. -->
+  <link name="laser_link">
+    <inertial>
+      <mass value="0.1"/>
+      <inertia ixx="0.0001" iyy="0.0001" izz="0.0001" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <geometry><cylinder radius="0.03" length="0.04"/></geometry>
+      <material name="dark"/>
+    </visual>
+  </link>
+  <joint name="laser_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="laser_link"/>
+    <origin xyz="0.30 0 -0.40" rpy="0 0 0"/>
+  </joint>
+  <gazebo reference="laser_link">
+    <sensor name="bemo_lidar" type="gpu_lidar">
+      <gz_frame_id>laser_link</gz_frame_id>
+      <topic>scan</topic>
+      <update_rate>5</update_rate>
+      <always_on>true</always_on>
+      <visualize>false</visualize>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>180</samples>
+            <resolution>1</resolution>
+            <min_angle>-2.356</min_angle>
+            <max_angle>2.356</max_angle>
+          </horizontal>
+        </scan>
+        <range><min>0.12</min><max>10.0</max><resolution>0.01</resolution></range>
+        <noise><type>gaussian</type><mean>0.0</mean><stddev>0.01</stddev></noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <!-- Rear 2D LiDAR: puck mounted 0.30 m behind base_link at the exact same scan height
+       (0.40 m below base_link = 0.36 m above the floor), facing backward. Visual is
+       shifted downward so gpu_lidar rays do not hit its own housing. -->
+  <link name="rear_laser_link">
+    <inertial>
+      <mass value="0.1"/>
+      <inertia ixx="0.0001" iyy="0.0001" izz="0.0001" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.04" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.03" length="0.04"/></geometry>
+      <material name="dark"/>
+    </visual>
+  </link>
+  <joint name="rear_laser_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="rear_laser_link"/>
+    <origin xyz="-0.30 0 -0.40" rpy="0 0 3.14159265359"/>
+  </joint>
+  <gazebo reference="rear_laser_link">
+    <sensor name="bemo_rear_lidar" type="gpu_lidar">
+      <gz_frame_id>rear_laser_link</gz_frame_id>
+      <topic>scan_rear</topic>
+      <update_rate>5</update_rate>
+      <always_on>true</always_on>
+      <visualize>false</visualize>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>180</samples>
+            <resolution>1</resolution>
+            <min_angle>-2.356</min_angle>
+            <max_angle>2.356</max_angle>
+          </horizontal>
+        </scan>
+        <range><min>0.12</min><max>10.0</max><resolution>0.01</resolution></range>
+        <noise><type>gaussian</type><mean>0.0</mean><stddev>0.01</stddev></noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <gazebo reference="front_caster">
+    <mu1>0.001</mu1>
+    <mu2>0.001</mu2>
+    <kp>1000000</kp>
+    <kd>100</kd>
+  </gazebo>
+  <gazebo reference="rear_caster">
+    <mu1>0.001</mu1>
+    <mu2>0.001</mu2>
+    <kp>1000000</kp>
+    <kd>100</kd>
+  </gazebo>
+<gazebo>
+    <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(find bemo_control)/config/bemo_controllers.yaml</parameters>
+    </plugin>
+  </gazebo>
+  <gazebo reference="left_wheel">
+    <mu1>1.2</mu1>
+    <mu2>1.2</mu2>
+    <kp>1000000</kp>
+    <kd>100</kd>
+  </gazebo>
+  <gazebo reference="right_wheel">
+    <mu1>1.2</mu1>
+    <mu2>1.2</mu2>
+    <kp>1000000</kp>
+    <kd>100</kd>
+  </gazebo>
+  <ros2_control name="BemoSystem" type="system">
+    <hardware>
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+    </hardware>
+    <joint name="left_wheel_joint">
+      <command_interface name="velocity">
+        <param name="min">-15.0</param>
+        <param name="max">15.0</param>
+      </command_interface>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="right_wheel_joint">
+      <command_interface name="velocity">
+        <param name="min">-15.0</param>
+        <param name="max">15.0</param>
+      </command_interface>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+  </ros2_control>
+</robot>

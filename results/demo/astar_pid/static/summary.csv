@@ -1,0 +1,2 @@
+scenario,algorithm,tasks,completed,failed,denied,sim_s,distance_m,replans,wait_s,expanded,plan_ms,static_contact_s,person_front_s,person_rear_s,near_miss_s,min_clearance_m,restricted_zone_s,wall_s
+static,astar,3,3,0,0,196.2,47.1,1,0.0,47313,544.9,1.2,0.0,0.0,9.0,0.25,0.0,33.2

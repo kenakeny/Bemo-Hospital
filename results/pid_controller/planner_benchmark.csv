@@ -1,0 +1,4 @@
+algorithm,routes_ok,routes,mean_length_m,mean_expanded,mean_plan_ms,max_plan_ms
+astar,56,56,12.9,6448,15.5,52.1
+dijkstra,56,56,12.9,39371,97.8,267.5
+astar8,56,56,11.89,7420,61.6,286.8
