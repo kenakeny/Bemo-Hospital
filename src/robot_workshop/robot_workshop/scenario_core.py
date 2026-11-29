@@ -315,6 +315,7 @@ class MissionController:
         self.no_route_since = None
         self.last_pose = None
         self.progress_pose, self.progress_t = None, 0.0
+        self.extra_penalty = None
 
     # ------------------------------------------------------------------ bookkeeping
     def log(self, event, task=None, detail=""):
@@ -486,6 +487,7 @@ class MissionController:
                 authorization=task.authorization, exempt_zones=exempt,
                 smooth=self.smooth, algorithm=self.algorithm,
                 extra_blocked=mask if has_live else None,
+                extra_penalty=self.extra_penalty,
             )
             m["plans"] += 1
             m["expanded"] += int(res.get("expanded", 0))

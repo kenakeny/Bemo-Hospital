@@ -467,8 +467,69 @@ def make_scheduler(
 
 
 # ---------------------------------------------------------------------------
-# 3. 3-Layer Peer Safety & Deadlock Control
+# 3. Prioritized Path-Penalty Planning & Peer Safety Control
 # ---------------------------------------------------------------------------
+
+def build_peer_path_penalty(
+    shape: tuple[int, int],
+    info: Any,
+    peer_paths: list[tuple[np.ndarray, int]],
+    peer_poses: list[tuple[float, float]] = (),
+    base_weight: float = 6.0,
+    decay_m: float = 4.0,
+    radius_m: float = 0.55,
+    max_dist_m: float = 12.0,
+) -> np.ndarray | None:
+    """Build a soft traversal-cost grid along higher-priority peers' remaining paths.
+
+    Slices each peer's path at ``nav.index`` (ignoring already-traveled cells) and
+    decays cost exponentially by distance (``base_weight * exp(-cum_dist / decay_m)``)
+    so near-term conflicts weigh most. Works identically with A* and Dijkstra.
+    """
+    if not peer_paths and not peer_poses:
+        return None
+    h, w = shape
+    res = float(info.resolution)
+    rad_cells = max(1, int(math.ceil(radius_m / res)))
+    yy, xx = np.ogrid[-rad_cells:rad_cells + 1, -rad_cells:rad_cells + 1]
+    dr, dc = np.nonzero(yy * yy + xx * xx <= rad_cells * rad_cells)
+    dr, dc = dr - rad_cells, dc - rad_cells
+
+    pen = np.zeros((h, w), dtype=np.float32)
+    any_stamped = False
+
+    def stamp(px: float, py: float, weight: float) -> None:
+        nonlocal any_stamped
+        c0 = int(math.floor((px - info.origin_x) / res))
+        r0 = int(math.floor((py - info.origin_y) / res))
+        rr, cc = r0 + dr, c0 + dc
+        ok = (rr >= 0) & (rr < h) & (cc >= 0) & (cc < w)
+        if ok.any():
+            r_idx, c_idx = rr[ok], cc[ok]
+            pen[r_idx, c_idx] = np.maximum(pen[r_idx, c_idx], weight)
+            any_stamped = True
+
+    for px, py in peer_poses:
+        stamp(px, py, base_weight)
+
+    for path, idx in peer_paths:
+        if path is None or len(path) == 0:
+            continue
+        start = max(0, min(int(idx), len(path) - 1))
+        seg = np.asarray(path[start:], dtype=float)
+        cum_d = 0.0
+        last_stamped = -1.0
+        for k in range(len(seg)):
+            if k > 0:
+                cum_d += math.hypot(seg[k, 0] - seg[k - 1, 0], seg[k, 1] - seg[k - 1, 1])
+            if cum_d > max_dist_m:
+                break
+            if cum_d - last_stamped >= 0.25 or k == 0:
+                stamp(float(seg[k, 0]), float(seg[k, 1]), base_weight * math.exp(-cum_d / decay_m))
+                last_stamped = cum_d
+
+    return pen if any_stamped else None
+
 
 class DoorwayRegistry:
     """Claims nearby doorways and a short lookahead ribbon along each robot's route."""
@@ -715,13 +776,21 @@ class PeerSafetyGuard:
         v_eff = 0.0 if should_yield else cmd_v
         self.update_deadlock(robot_id, pose, v_eff, my_priority, peer_beacons, now, dt=dt, my_state=my_state)
 
-        avoid_path = (
-            peer_reservations[yield_pid].lookahead_xy
-            if yield_pid is not None and yield_pid in peer_reservations
-            else None
-        )
+        # Union nearby peers' lookahead paths so a yielding robot avoids all nearby paths in a 3-robot cluster.
+        avoid_path: list[tuple[float, float]] = []
+        if yield_pid is not None and yield_pid in peer_reservations:
+            avoid_path.extend(peer_reservations[yield_pid].lookahead_xy)
+        for b in peers:
+            if b.robot_id == yield_pid:
+                continue
+            if math.hypot(b.x - pose.x, b.y - pose.y) <= self.MAX_YIELD_PEER_DIST:
+                pres = peer_reservations.get(b.robot_id)
+                if pres is not None and pres.is_active(now) and pres.lookahead_xy:
+                    avoid_path.extend(pres.lookahead_xy)
+        avoid_arg = avoid_path if avoid_path else None
+
         if now < self._sidestep_until.get(robot_id, -1.0):
-            return (*self._safe_escape_arc(pose, peers, rear_clear, avoid_path=avoid_path), "yield_sidestep")
+            return (*self._safe_escape_arc(pose, peers, rear_clear, avoid_path=avoid_arg), "yield_sidestep")
 
         if closest_d < self.HARD_PEER_DIST and self._peer_is_ahead(pose, (closest.x, closest.y)):
             self.evasion_count += 1
@@ -731,10 +800,10 @@ class PeerSafetyGuard:
 
         if should_yield:
             self.yield_count += 1
-            if avoid_path:
-                dist_to_path = min(math.hypot(pose.x - px, pose.y - py) for px, py in avoid_path)
+            if avoid_arg:
+                dist_to_path = min(math.hypot(pose.x - px, pose.y - py) for px, py in avoid_arg)
                 if dist_to_path < self.PATH_CLEAR_DIST:
-                    v_pull, w_pull = self._safe_escape_arc(pose, peers, rear_clear, avoid_path=avoid_path)
+                    v_pull, w_pull = self._safe_escape_arc(pose, peers, rear_clear, avoid_path=avoid_arg)
                     if v_pull != 0.0 or w_pull != 0.0:
                         return v_pull, w_pull, "yield_pull_aside"
             return 0.0, 0.0, "yield_reservation"
@@ -932,6 +1001,24 @@ class SwarmFleet:
             ctrl.known_ids.discard(next_task.task_id)
             ctrl.submit(next_task, t=t)
 
+    def _peer_penalty_for(self, robot_id: str, my_prio: int) -> np.ndarray | None:
+        """Soft A*/Dijkstra cost along higher-priority peers' remaining future paths."""
+        peer_paths: list[tuple[np.ndarray, int]] = []
+        peer_poses: list[tuple[float, float]] = []
+        for pid, pctrl in self.controllers.items():
+            if pid == robot_id:
+                continue
+            pprio = pctrl.active.priority if pctrl.active is not None else 0
+            higher = (pprio > my_prio) or (pprio == my_prio and pid < robot_id)
+            if not higher:
+                continue
+            if pctrl.nav is not None and pctrl.nav.path is not None and len(pctrl.nav.path) > 0:
+                peer_paths.append((pctrl.nav.path, pctrl.nav.index))
+            p = self.poses.get(pid)
+            if p is not None and pprio > 0:
+                peer_poses.append((p.x, p.y))
+        return build_peer_path_penalty(self.grid.shape, self.info, peer_paths, peer_poses)
+
     def step_robot(self, robot_id: str, t: float, pose: Pose, scan: Scan | None, rear_scan: Scan | None = None) -> tuple[float, float]:
         self.t = float(t)
         self.poses[robot_id] = pose
@@ -942,6 +1029,9 @@ class SwarmFleet:
             (b.x, b.y) for pid, b in self.beacons.items()
             if pid != robot_id and (b.stamp == 0.0 or b.is_fresh(t, self.safety.BEACON_TTL_S))
         ]
+        # Refresh prioritized path penalty right before planning or replanning.
+        if ctrl.active is not None and (ctrl.nav is None or t >= ctrl.next_replan_t):
+            ctrl.extra_penalty = self._peer_penalty_for(robot_id, ctrl.active.priority)
         v_raw, w_raw = ctrl.step(t, pose, scan, rear_scan=rear_scan, peer_xys=peer_xys)
 
         prio = ctrl.active.priority if ctrl.active is not None else 0

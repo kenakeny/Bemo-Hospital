@@ -21,6 +21,7 @@ from robot_workshop.swarm_core import (
     PeerSafetyGuard,
     SwarmFleet,
     TaskAssignment,
+    build_peer_path_penalty,
     decode_assignment,
     encode_assignment,
 )
@@ -624,3 +625,28 @@ class TestSwarmFleet:
         )
         assert act_off == "yield_reservation"
         assert v_off == 0.0 and w_off == 0.0
+
+    def test_prioritized_path_penalty_slices_passed_cells_decays_and_guides_astar_and_dijkstra(self):
+        from robot_workshop.grid_tools import world_to_grid
+        from robot_workshop.hospital_nav_core import plan_route
+
+        grid, info = _synthetic_corridor_map()
+        # Peer path along y = 0.0 from x = 0.5 to x = 11.5; peer is already at index 40 (x = 4.5).
+        xs = np.linspace(0.5, 11.5, 111)
+        peer_path = np.column_stack([xs, np.zeros_like(xs)])
+        pen = build_peer_path_penalty(grid.shape, info, [(peer_path, 40)], base_weight=6.0, decay_m=4.0, radius_m=0.55)
+        assert pen is not None
+
+        # Already-traveled point (x=1.5, y=0.0) has 0 penalty; near future (x=5.0) > far future (x=9.5).
+        r_past, c_past = world_to_grid(1.5, 0.0, info)
+        r_near, c_near = world_to_grid(5.0, 0.0, info)
+        r_far, c_far = world_to_grid(9.5, 0.0, info)
+        assert pen[r_past, c_past] == pytest.approx(0.0)
+        assert pen[r_near, c_near] > pen[r_far, c_far] > 0.0
+
+        # Both A* and Dijkstra steer laterally off y=0 when peer occupies y=0..1.
+        for algo in ("astar", "dijkstra"):
+            res = plan_route(grid, info, (4.0, 0.0), (10.0, 0.0), radius_m=0.40, smooth=False, algorithm=algo, extra_penalty=pen)
+            assert res["ok"]
+            max_abs_y = float(np.max(np.abs(res["path_xy"][:, 1])))
+            assert max_abs_y >= 0.45

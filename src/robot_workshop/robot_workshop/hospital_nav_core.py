@@ -122,7 +122,7 @@ def _prepared(grid, info, authorization, unknown_is_obstacle, clean_map,
 def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True,
                start_reach_m=1.0, goal_reach_m=1.5, authorization=0,
                smooth=True, algorithm=None, extra_blocked=None, clean_map=True,
-               exempt_zones=()):
+               exempt_zones=(), extra_penalty=None):
     """Prepare the map, find free start and goal cells, and run the chosen search.
 
     algorithm (None keeps the old behaviour: 8-direction A* when ``smooth`` else your astar.py)
@@ -183,6 +183,8 @@ def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True
     started = time.perf_counter()
     if penalty is None:
         raise RuntimeError("SciPy is required for wall-clearance penalties")
+    if extra_penalty is not None:
+        penalty = penalty + extra_penalty
 
     if algo in ("astar", "dijkstra"):
         path_cells, expanded = search(
