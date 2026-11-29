@@ -518,6 +518,8 @@ class PeerSafetyGuard:
     HARD_PEER_DIST = 0.72
     SOFT_PEER_DIST = 1.05
     CONFLICT_LOOKAHEAD_DIST = 0.82
+    MAX_YIELD_PEER_DIST = 2.40
+    MAX_EQUAL_YIELD_S = 4.0
     DEADLOCK_DIST = 2.40
     DEADLOCK_TRIGGER_S = 3.0
     SIDESTEP_DURATION_S = 2.5
@@ -532,6 +534,7 @@ class PeerSafetyGuard:
         self.deadlock_breaks = 0
         self.evasion_count = 0
         self._block_timers: dict[str, float] = {}
+        self._yield_timers: dict[str, float] = {}
         self._sidestep_until: dict[str, float] = {}
         self._replan_needed: dict[str, bool] = {}
 
@@ -557,6 +560,8 @@ class PeerSafetyGuard:
                 continue
             beacon = peer_beacons.get(pid)
             if beacon is not None and not beacon.is_fresh(now, self.BEACON_TTL_S):
+                continue
+            if beacon is not None and math.hypot(beacon.x - my_pose.x, beacon.y - my_pose.y) > self.MAX_YIELD_PEER_DIST:
                 continue
             if my_prio >= 5 and peer_res.priority < 5:
                 continue  # Emergency tasks never yield to routine tasks.
@@ -667,7 +672,18 @@ class PeerSafetyGuard:
             self._block_timers[robot_id] = 0.0
             return 0.0, 0.0, "idle"
 
-        should_yield, _ = self.check_reservation_yield(my_res, pose, peer_reservations, peer_beacons, now)
+        should_yield, reason = self.check_reservation_yield(my_res, pose, peer_reservations, peer_beacons, now)
+        if should_yield and "higher-priority" not in reason:
+            yt = self._yield_timers.get(robot_id, 0.0) + dt
+            if yt >= self.MAX_EQUAL_YIELD_S:
+                self._yield_timers[robot_id] = 0.0
+                should_yield = False
+                self._replan_needed[robot_id] = True
+            else:
+                self._yield_timers[robot_id] = yt
+        else:
+            self._yield_timers[robot_id] = 0.0
+
         v_eff = 0.0 if should_yield else cmd_v
         self.update_deadlock(robot_id, pose, v_eff, my_priority, peer_beacons, now, dt=dt, my_state=my_state)
 

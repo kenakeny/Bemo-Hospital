@@ -551,3 +551,48 @@ class TestSwarmFleet:
                 v, w = fleet.step_robot(rid, t, poses[rid], scan, rear)
                 assert v == 0.0 and w == 0.0
         assert fleet.fleet_summary()["deadlock_breaks"] == 0
+
+    def test_yield_distance_cutoff_and_equal_priority_patience_cap(self):
+        guard = PeerSafetyGuard()
+        now = 10.0
+        my_pose = Pose(4.0, 0.0, 0.0)
+        my_res = CorridorReservation("bemo_1", priority=2, stamp=now, doorways=["door_pharmacy"], lookahead_xy=[(1.5, -1.5)])
+
+        # Far peer (> MAX_YIELD_PEER_DIST = 2.4 m) must not trigger reservation yield.
+        far_peer_res = CorridorReservation("bemo_2", priority=2, stamp=now, doorways=["door_pharmacy"], lookahead_xy=[(1.5, -1.5)])
+        far_beacons = {"bemo_2": FleetBeacon("bemo_2", now, 7.2, -3.5, 0.0, v=0.0, priority=2)}
+        should_far, _ = guard.check_reservation_yield(my_res, my_pose, {"bemo_2": far_peer_res}, far_beacons, now)
+        assert not should_far
+
+        # Equal-priority yield expires after MAX_EQUAL_YIELD_S (4.0 s) and requests replan.
+        close_res = CorridorReservation("bemo_2", priority=2, stamp=now, doorways=["door_pharmacy"], lookahead_xy=[(1.5, -1.5)])
+        for k in range(82):  # 4.10 s at dt=0.05
+            t = now + k * 0.05
+            r1 = CorridorReservation("bemo_1", priority=2, stamp=t, doorways=["door_pharmacy"], lookahead_xy=[(1.5, -1.5)])
+            r2 = CorridorReservation("bemo_2", priority=2, stamp=t, doorways=["door_pharmacy"], lookahead_xy=[(1.5, -1.5)])
+            beacons = {
+                "bemo_1": FleetBeacon("bemo_1", t, 2.5, -0.5, 0.0, v=0.0, priority=2),
+                "bemo_2": FleetBeacon("bemo_2", t, 1.5, -1.4, 0.0, v=0.0, priority=2),
+            }
+            v, w, action = guard.filter_cmd_for_peers(
+                "bemo_1", Pose(2.5, -0.5, 0.0), 0.35, 0.0, 2, r1, {"bemo_2": r2}, beacons, t, dt=0.05
+            )
+        assert action == "pass"
+        assert v == pytest.approx(0.35)
+        assert guard.consume_replan_request("bemo_1") is True
+
+        # Higher-priority peer yield never expires even past 5.0 s.
+        em_guard = PeerSafetyGuard()
+        for k in range(105):  # 5.25 s
+            t = now + k * 0.05
+            r1 = CorridorReservation("bemo_1", priority=2, stamp=t, doorways=["door_pharmacy"], lookahead_xy=[(1.5, -1.5)])
+            r_em = CorridorReservation("bemo_3", priority=5, stamp=t, doorways=["door_pharmacy"], lookahead_xy=[(1.5, -1.5)])
+            beacons = {
+                "bemo_1": FleetBeacon("bemo_1", t, 2.5, -0.5, 0.0, v=0.0, priority=2),
+                "bemo_3": FleetBeacon("bemo_3", t, 1.5, -1.4, 0.0, v=0.0, priority=5),
+            }
+            v_hi, _, act_hi = em_guard.filter_cmd_for_peers(
+                "bemo_1", Pose(2.5, -0.5, 0.0), 0.35, 0.0, 2, r1, {"bemo_3": r_em}, beacons, t, dt=0.05
+            )
+        assert act_hi == "yield_reservation"
+        assert v_hi == 0.0
