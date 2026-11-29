@@ -661,7 +661,7 @@ class PeerSafetyGuard:
                         ok = False
                         break
                     wd = float(self.dist_grid[r, c])
-                    if wd <= ROBOT.footprint_radius + 0.04:
+                    if wd <= ROBOT.footprint_radius + 0.16:
                         ok = False
                         break
                     min_wall = min(min_wall, wd)
@@ -672,9 +672,9 @@ class PeerSafetyGuard:
                 end_path_d = min((math.hypot(x - px, y - py) for px, py in avoid_path), default=0.0)
                 if end_path_d <= cur_path_d + 0.02:
                     continue
-                score = end_path_d + 0.5 * min_peer + 0.1 * min(min_wall, 1.0) - 0.02 * abs(w_c)
+                score = end_path_d + 0.5 * min_peer + 0.45 * min(min_wall, 1.0) - 0.02 * abs(w_c)
             else:
-                score = min_peer + 0.1 * min(min_wall, 1.0) - 0.02 * abs(w_c)
+                score = min_peer + 0.45 * min(min_wall, 1.0) - 0.02 * abs(w_c)
             if score > best_score:
                 best_score, best = score, (v_c, w_c)
         return best

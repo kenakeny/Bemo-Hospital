@@ -172,6 +172,7 @@ class FleetCoordinator(Node):
         ctrl_kwargs = {
             "algorithm": str(self.param("algorithm")),
             "controller": str(self.param("controller")),
+            "smooth": False,
             "speed": speed,
             "lookahead": float(self.param("lookahead")),
             "radius": float(self.param("robot_radius")),
