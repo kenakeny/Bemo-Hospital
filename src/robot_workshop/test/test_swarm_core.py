@@ -581,7 +581,7 @@ class TestSwarmFleet:
         assert v == pytest.approx(0.35)
         assert guard.consume_replan_request("bemo_1") is True
 
-        # Higher-priority peer yield never expires even past 5.0 s.
+        # Higher-priority moving peer yield never expires even past 5.0 s when already off its path.
         em_guard = PeerSafetyGuard()
         for k in range(105):  # 5.25 s
             t = now + k * 0.05
@@ -589,10 +589,38 @@ class TestSwarmFleet:
             r_em = CorridorReservation("bemo_3", priority=5, stamp=t, doorways=["door_pharmacy"], lookahead_xy=[(1.5, -1.5)])
             beacons = {
                 "bemo_1": FleetBeacon("bemo_1", t, 2.5, -0.5, 0.0, v=0.0, priority=2),
-                "bemo_3": FleetBeacon("bemo_3", t, 1.5, -1.4, 0.0, v=0.0, priority=5),
+                "bemo_3": FleetBeacon("bemo_3", t, 1.5, -1.4, 0.0, v=0.35, priority=5),
             }
             v_hi, _, act_hi = em_guard.filter_cmd_for_peers(
                 "bemo_1", Pose(2.5, -0.5, 0.0), 0.35, 0.0, 2, r1, {"bemo_3": r_em}, beacons, t, dt=0.05
             )
         assert act_hi == "yield_reservation"
         assert v_hi == 0.0
+
+        # Path-aware pull-aside: standing directly on emergency peer's path moves off it; standing 1.2m aside just pauses.
+        pull_guard = PeerSafetyGuard()
+        peer_path = [(1.5, 0.0), (2.5, 0.0), (3.5, 0.0)]
+        r_on = CorridorReservation("bemo_1", priority=2, stamp=now, doorways=[], lookahead_xy=[(2.5, 0.0)])
+        r_em_path = CorridorReservation("bemo_3", priority=5, stamp=now, doorways=[], lookahead_xy=peer_path)
+        beacons_path = {"bemo_3": FleetBeacon("bemo_3", now, 1.5, 0.0, 0.0, v=0.35, priority=5)}
+
+        p_on = Pose(2.5, 0.0, math.pi)
+        v_p, w_p, act_p = pull_guard.filter_cmd_for_peers(
+            "bemo_1", p_on, 0.35, 0.0, 2, r_on, {"bemo_3": r_em_path}, beacons_path, now, dt=0.05
+        )
+        assert act_p == "yield_pull_aside"
+        p_after = p_on
+        for _ in range(10):
+            p_after = motion_step(p_after, v_p, w_p, 0.05)
+        d_before = min(math.hypot(p_on.x - px, p_on.y - py) for px, py in peer_path)
+        d_after = min(math.hypot(p_after.x - px, p_after.y - py) for px, py in peer_path)
+        assert d_after > d_before + 0.02
+
+        p_off = Pose(2.5, 1.2, 0.0)
+        r_off = CorridorReservation("bemo_1", priority=2, stamp=now, doorways=["door_ward"], lookahead_xy=[(2.5, 1.2)])
+        r_em_door = CorridorReservation("bemo_3", priority=5, stamp=now, doorways=["door_ward"], lookahead_xy=peer_path)
+        v_off, w_off, act_off = pull_guard.filter_cmd_for_peers(
+            "bemo_1", p_off, 0.35, 0.0, 2, r_off, {"bemo_3": r_em_door}, beacons_path, now, dt=0.05
+        )
+        assert act_off == "yield_reservation"
+        assert v_off == 0.0 and w_off == 0.0

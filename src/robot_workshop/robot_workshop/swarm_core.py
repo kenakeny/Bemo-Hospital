@@ -518,6 +518,7 @@ class PeerSafetyGuard:
     HARD_PEER_DIST = 0.72
     SOFT_PEER_DIST = 1.05
     CONFLICT_LOOKAHEAD_DIST = 0.82
+    PATH_CLEAR_DIST = 2.0 * ROBOT.footprint_radius + 0.25
     MAX_YIELD_PEER_DIST = 2.40
     MAX_EQUAL_YIELD_S = 4.0
     DEADLOCK_DIST = 2.40
@@ -535,6 +536,7 @@ class PeerSafetyGuard:
         self.evasion_count = 0
         self._block_timers: dict[str, float] = {}
         self._yield_timers: dict[str, float] = {}
+        self._yield_cooldown_until: dict[str, float] = {}
         self._sidestep_until: dict[str, float] = {}
         self._replan_needed: dict[str, bool] = {}
 
@@ -547,12 +549,12 @@ class PeerSafetyGuard:
         dist = math.hypot(dx, dy)
         return dist < 1e-6 or ((dx * math.cos(pose.theta) + dy * math.sin(pose.theta)) / dist) > min_cos
 
-    def check_reservation_yield(
+    def _find_reservation_conflict(
         self, my_res: CorridorReservation | None, my_pose: Pose,
         peer_reservations: dict[str, CorridorReservation], peer_beacons: dict[str, FleetBeacon], now: float,
-    ) -> tuple[bool, str]:
+    ) -> tuple[str | None, str]:
         if my_res is None or not my_res.is_active(now) or my_res.priority <= 0:
-            return False, ""
+            return None, ""
         my_id, my_prio = my_res.robot_id, my_res.priority
 
         for pid, peer_res in peer_reservations.items():
@@ -577,16 +579,23 @@ class PeerSafetyGuard:
                 continue  # Never brake in front of a peer trailing behind us.
 
             if peer_res.priority > my_prio:
-                return True, f"yield doorway/corridor to higher-priority peer {pid} (P{peer_res.priority} > P{my_prio})"
+                return pid, f"yield doorway/corridor to higher-priority peer {pid} (P{peer_res.priority} > P{my_prio})"
             if peer_res.priority == my_prio and shared_doors:
                 door = sorted(shared_doors)[0]
                 my_d = self.doorways.doorway_distance(door, (my_pose.x, my_pose.y))
                 peer_d = self.doorways.doorway_distance(door, (beacon.x, beacon.y)) if beacon else float("inf")
                 if peer_d + 0.05 < my_d or (abs(peer_d - my_d) <= 0.05 and my_id > pid):
-                    return True, f"yield {door} to {pid} (closer or lower id)"
+                    return pid, f"yield {door} to {pid} (closer or lower id)"
             elif peer_res.priority == my_prio and my_id > pid and look_dist < self.CONFLICT_LOOKAHEAD_DIST:
-                return True, f"yield lookahead to {pid}"
-        return False, ""
+                return pid, f"yield lookahead to {pid}"
+        return None, ""
+
+    def check_reservation_yield(
+        self, my_res: CorridorReservation | None, my_pose: Pose,
+        peer_reservations: dict[str, CorridorReservation], peer_beacons: dict[str, FleetBeacon], now: float,
+    ) -> tuple[bool, str]:
+        pid, reason = self._find_reservation_conflict(my_res, my_pose, peer_reservations, peer_beacons, now)
+        return (pid is not None), reason
 
     def update_deadlock(
         self, robot_id: str, pose: Pose, cmd_v: float, my_priority: int,
@@ -624,12 +633,19 @@ class PeerSafetyGuard:
     def consume_replan_request(self, robot_id: str) -> bool:
         return bool(self._replan_needed.pop(robot_id, False))
 
-    def _safe_escape_arc(self, pose: Pose, peers: list[FleetBeacon], rear_clear: float) -> tuple[float, float]:
-        """Pick a wall-checked maneuver that maximizes separation from nearby peers."""
+    def _safe_escape_arc(
+        self, pose: Pose, peers: list[FleetBeacon], rear_clear: float,
+        avoid_path: list[tuple[float, float]] | None = None,
+    ) -> tuple[float, float]:
+        """Pick a wall-checked maneuver away from nearby peers and (optionally) a peer's path."""
         cands = [(0.25, 0.0), (0.24, 0.95), (0.24, -0.95), (0.0, 1.0), (0.0, -1.0)]
         if rear_clear > 0.35:
             cands.extend([(-0.22, 0.0), (-0.20, 0.90), (-0.20, -0.90)])
 
+        cur_path_d = (
+            min((math.hypot(pose.x - px, pose.y - py) for px, py in avoid_path), default=0.0)
+            if avoid_path else 0.0
+        )
         best, best_score = (0.0, 0.0), -1e9
         for v_c, w_c in cands:
             x, y, th = pose.x, pose.y, pose.theta
@@ -650,10 +666,17 @@ class PeerSafetyGuard:
                         break
                     min_wall = min(min_wall, wd)
                 min_peer = min(min_peer, min(math.hypot(x - b.x, y - b.y) for b in peers))
-            if ok and min_peer > 2.0 * ROBOT.footprint_radius + 0.02:
+            if not ok or min_peer <= 2.0 * ROBOT.footprint_radius + 0.02:
+                continue
+            if avoid_path:
+                end_path_d = min((math.hypot(x - px, y - py) for px, py in avoid_path), default=0.0)
+                if end_path_d <= cur_path_d + 0.02:
+                    continue
+                score = end_path_d + 0.5 * min_peer + 0.1 * min(min_wall, 1.0) - 0.02 * abs(w_c)
+            else:
                 score = min_peer + 0.1 * min(min_wall, 1.0) - 0.02 * abs(w_c)
-                if score > best_score:
-                    best_score, best = score, (v_c, w_c)
+            if score > best_score:
+                best_score, best = score, (v_c, w_c)
         return best
 
     def filter_cmd_for_peers(
@@ -672,23 +695,33 @@ class PeerSafetyGuard:
             self._block_timers[robot_id] = 0.0
             return 0.0, 0.0, "idle"
 
-        should_yield, reason = self.check_reservation_yield(my_res, pose, peer_reservations, peer_beacons, now)
+        yield_pid, reason = self._find_reservation_conflict(my_res, pose, peer_reservations, peer_beacons, now)
+        should_yield = yield_pid is not None
         if should_yield and "higher-priority" not in reason:
-            yt = self._yield_timers.get(robot_id, 0.0) + dt
-            if yt >= self.MAX_EQUAL_YIELD_S:
-                self._yield_timers[robot_id] = 0.0
+            if now < self._yield_cooldown_until.get(robot_id, -1.0):
                 should_yield = False
-                self._replan_needed[robot_id] = True
             else:
-                self._yield_timers[robot_id] = yt
+                yt = self._yield_timers.get(robot_id, 0.0) + dt
+                if yt >= self.MAX_EQUAL_YIELD_S - 1e-6:
+                    self._yield_timers[robot_id] = 0.0
+                    self._yield_cooldown_until[robot_id] = now + 3.0
+                    should_yield = False
+                    self._replan_needed[robot_id] = True
+                else:
+                    self._yield_timers[robot_id] = yt
         else:
             self._yield_timers[robot_id] = 0.0
 
         v_eff = 0.0 if should_yield else cmd_v
         self.update_deadlock(robot_id, pose, v_eff, my_priority, peer_beacons, now, dt=dt, my_state=my_state)
 
+        avoid_path = (
+            peer_reservations[yield_pid].lookahead_xy
+            if yield_pid is not None and yield_pid in peer_reservations
+            else None
+        )
         if now < self._sidestep_until.get(robot_id, -1.0):
-            return (*self._safe_escape_arc(pose, peers, rear_clear), "yield_sidestep")
+            return (*self._safe_escape_arc(pose, peers, rear_clear, avoid_path=avoid_path), "yield_sidestep")
 
         if closest_d < self.HARD_PEER_DIST and self._peer_is_ahead(pose, (closest.x, closest.y)):
             self.evasion_count += 1
@@ -698,6 +731,12 @@ class PeerSafetyGuard:
 
         if should_yield:
             self.yield_count += 1
+            if avoid_path:
+                dist_to_path = min(math.hypot(pose.x - px, pose.y - py) for px, py in avoid_path)
+                if dist_to_path < self.PATH_CLEAR_DIST:
+                    v_pull, w_pull = self._safe_escape_arc(pose, peers, rear_clear, avoid_path=avoid_path)
+                    if v_pull != 0.0 or w_pull != 0.0:
+                        return v_pull, w_pull, "yield_pull_aside"
             return 0.0, 0.0, "yield_reservation"
 
         # Soft passing zone: slow down and nudge away from peer's lateral offset.
@@ -916,7 +955,7 @@ class SwarmFleet:
             robot_id, pose, v_raw, w_raw, prio, res, self.reservations, self.beacons,
             t, dt=ctrl.dt, rear_clear=ctrl.rear, my_state=ctrl.state,
         )
-        if action in ("yield_reservation", "hard_stop") and ctrl.progress_pose is not None:
+        if action in ("yield_reservation", "yield_pull_aside", "hard_stop") and ctrl.progress_pose is not None:
             ctrl.progress_t += ctrl.dt
         if self.safety.consume_replan_request(robot_id) and ctrl.active is not None:
             if peer_xys:
@@ -931,7 +970,12 @@ class SwarmFleet:
 
         state_label = ctrl.state
         if ctrl.active is not None and ctrl.state == "idle":
-            state_label = "yielding" if action == "yield_reservation" else ("evading" if action in ("hard_stop", "hard_evade", "yield_sidestep") else "moving")
+            if action in ("yield_reservation", "yield_pull_aside"):
+                state_label = "yielding"
+            elif action in ("hard_stop", "hard_evade", "yield_sidestep"):
+                state_label = "evading"
+            else:
+                state_label = "moving"
 
         self.beacons[robot_id] = FleetBeacon(
             robot_id=robot_id, stamp=t, x=pose.x, y=pose.y, theta=pose.theta, v=v_out, w=w_out,
