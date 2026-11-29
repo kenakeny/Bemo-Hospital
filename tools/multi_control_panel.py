@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
-"""Multi-Robot BEMO Swarm Control Panel (web UI for Gazebo Harmonic + ROS 2).
+"""BEMO Multi-Robot Fleet Control Panel (A1-style sidebar UI for Gazebo + ROS 2).
 
-Run in WSL after sourcing ROS 2 and the workspace:
-    source /opt/ros/jazzy/setup.bash && source install/setup.bash
+Run in WSL after sourcing ROS 2, arc_ws, and student_ws:
+    source /opt/ros/jazzy/setup.bash
+    source ~/arc_ws/install/setup.bash
+    source install/setup.bash
     python3 tools/multi_control_panel.py          # open http://localhost:8766
 
-What it controls and monitors:
-  * Start / Stop ``ros2 launch robot_workshop multi_delivery.launch.py``
-  * One-click multi-robot demo batches (6-task routine, ICU/OT emergencies, unauthorized OT test)
-  * Custom single-task dispatcher (pickup, destination, priority, authorization, payload)
-  * Live cards for bemo_1 (Teal), bemo_2 (Orange), bemo_3 (Purple) from ``/fleet/state``
-  * Live doorway/corridor reservations from ``/fleet/reservations``
-  * Live Discrete PSO task awards & fitness from ``/fleet/assignments``
-  * Live fleet metrics & event log from ``/fleet/status``
+Designed to sit right next to the Gazebo Harmonic window, matching the clean
+A1 BEMO Control Panel workflow while controlling all 3 BEMO robots (bemo_1 Teal,
+bemo_2 Orange, bemo_3 Purple) via Discrete PSO and /fleet/* topics.
 """
 from __future__ import annotations
 
@@ -33,7 +30,7 @@ ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, os.path.join(ROOT, "src", "robot_workshop"))
 
 from robot_workshop.hospital_nav_core import PLACES  # noqa: E402
-from robot_workshop.restricted_zones import zone_for_place  # noqa: E402
+from robot_workshop.restricted_zones import RESTRICTED_ZONES, zone_for_place  # noqa: E402
 from robot_workshop.swarm_core import DEFAULT_ROBOT_IDS  # noqa: E402
 
 OBSTACLE_SCENARIOS = ("static", "dynamic", "high_traffic")
@@ -108,9 +105,8 @@ def kill_leftovers() -> int:
     return len(victims)
 
 
-# ------------------------------------------------------------------ Preset Demo Batches
 def build_preset_tasks(preset: str, counter_fn) -> list[dict]:
-    """Return one-click multi-robot demo task payloads for live Gazebo demos."""
+    """One-click multi-robot demo task payloads."""
     if preset == "routine_batch":
         specs = [
             ("Pharmacy", "Ward", 1, 1, "medication"),
@@ -131,24 +127,6 @@ def build_preset_tasks(preset: str, counter_fn) -> list[dict]:
             }
             for p, d, prio, auth, pay in specs
         ]
-    if preset == "emergency_icu":
-        return [{
-            "id": f"URG-ICU-{counter_fn()}",
-            "pickup": "Pharmacy",
-            "destination": "ICU",
-            "priority": 5,
-            "authorization": 2,
-            "payload": "emergency_epinephrine",
-        }]
-    if preset == "emergency_ot":
-        return [{
-            "id": f"URG-OT-{counter_fn()}",
-            "pickup": "Laboratory",
-            "destination": "Operating_Theatre",
-            "priority": 5,
-            "authorization": 3,
-            "payload": "surgical_blood_pack",
-        }]
     if preset == "unauthorized_ot":
         return [{
             "id": f"UNAUTH-{counter_fn()}",
@@ -161,9 +139,8 @@ def build_preset_tasks(preset: str, counter_fn) -> list[dict]:
     raise ValueError(f"Unknown preset: {preset}")
 
 
-# ------------------------------------------------------------------ ROS 2 Backend
 class MultiRosBackend:
-    """Bridges the web UI with the live ROS 2 multi-robot fleet topics."""
+    """Bridges the A1-style web UI with the live ROS 2 multi-robot fleet topics."""
 
     def __init__(self, mock: bool = False):
         self.mock = mock
@@ -178,8 +155,14 @@ class MultiRosBackend:
         self.events: deque = deque(maxlen=40)
         self.summary: dict = {}
         self.last_wall = 0.0
+        self.error: str | None = None
 
         if not mock:
+            if not shutil.which("ros2"):
+                self.error = "ros2 not found — source ROS 2 Jazzy, ~/arc_ws/install/setup.bash, and install/setup.bash"
+                self.node = None
+                self.task_pub = None
+                return
             import rclpy
             from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
             from std_msgs.msg import String
@@ -207,7 +190,6 @@ class MultiRosBackend:
         self.counter += 1
         return self.counter
 
-    # ---- incoming callbacks
     def _on_beacon(self, msg):
         try:
             data = json.loads(msg.data)
@@ -258,21 +240,28 @@ class MultiRosBackend:
                     "detail": data.get("detail", ""),
                 })
 
-    # ---- actions
+    def meta(self) -> dict:
+        return {
+            "places": list(PLACES.keys()),
+            "scenarios": list(OBSTACLE_SCENARIOS),
+            "restricted": {z.name: z.required_authorization for z in RESTRICTED_ZONES},
+            "error": self.error,
+        }
+
     def start_stack(self, body: dict) -> dict:
-        scenario = body.get("obstacle_scenario", "dynamic")
+        scenario = body.get("scenario", body.get("obstacle_scenario", "dynamic"))
         if scenario not in OBSTACLE_SCENARIOS:
             scenario = "dynamic"
         rviz = "true" if body.get("rviz", True) else "false"
         headless = "true" if body.get("headless", False) else "false"
 
         if self.mock:
-            self.cfg = {"obstacle_scenario": scenario, "rviz": rviz, "headless": headless}
+            self.cfg = {"scenario": scenario, "rviz": rviz, "headless": headless}
             self.events.appendleft({"time": time.strftime("%H:%M:%S"), "event": "MOCK_START", "detail": str(self.cfg)})
-            return {"ok": True, "detail": "Mock mode: launch skipped"}
+            return {"ok": True}
 
-        if not shutil.which("ros2"):
-            return {"ok": False, "detail": "ros2 not found in PATH — source ROS 2 Jazzy first"}
+        if self.error:
+            return {"ok": False, "error": self.error}
 
         self.stop_stack()
         killed = kill_leftovers()
@@ -287,14 +276,15 @@ class MultiRosBackend:
             self.reservations.clear()
             self.assignments.clear()
             self.summary = {}
-            self.cfg = {"obstacle_scenario": scenario, "rviz": rviz, "headless": headless}
+            self.last_wall = 0.0
+            self.cfg = {"scenario": scenario, "rviz": rviz, "headless": headless}
             self.proc = subprocess.Popen(cmd, start_new_session=True)
             self.events.appendleft({
                 "time": time.strftime("%H:%M:%S"),
                 "event": "LAUNCH",
-                "detail": f"multi_delivery.launch.py (scenario={scenario}, rviz={rviz}, cleaned={killed})",
+                "detail": f"3-BEMO fleet (scenario={scenario}, rviz={rviz}, cleaned={killed})",
             })
-        return {"ok": True, "detail": " ".join(cmd)}
+        return {"ok": True}
 
     def stop_stack(self) -> dict:
         with self.lock:
@@ -311,8 +301,11 @@ class MultiRosBackend:
                     pass
         kill_leftovers()
         with self.lock:
-            self.events.appendleft({"time": time.strftime("%H:%M:%S"), "event": "STOP", "detail": "Fleet stopped"})
-        return {"ok": True, "detail": "Stopped"}
+            self.beacons.clear()
+            self.reservations.clear()
+            self.last_wall = 0.0
+            self.events.appendleft({"time": time.strftime("%H:%M:%S"), "event": "STOP", "detail": "Stopped"})
+        return {"ok": True}
 
     def send_tasks(self, tasks: list[dict]) -> dict:
         payload = json.dumps(tasks if len(tasks) > 1 else tasks[0])
@@ -324,23 +317,21 @@ class MultiRosBackend:
             ids = ", ".join(t["id"] for t in tasks)
             self.events.appendleft({
                 "time": time.strftime("%H:%M:%S"),
-                "event": "SUBMIT",
+                "event": "ORDER",
                 "detail": f"Sent {len(tasks)} task(s): {ids}",
             })
-        return {"ok": True, "tasks": tasks}
+        return {"ok": True, "sent": len(tasks), "tasks": tasks}
 
-    def submit_custom(self, body: dict) -> dict:
+    def submit_go(self, body: dict) -> dict:
         dest = body.get("destination", "")
-        pickup = body.get("pickup", "") or ""
-        if dest not in PLACES:
-            return {"ok": False, "detail": f"Unknown destination: {dest}"}
-        if pickup and pickup not in PLACES:
-            return {"ok": False, "detail": f"Unknown pickup: {pickup}"}
+        pickup = body.get("pickup") or None
+        if dest not in PLACES or (pickup and pickup not in PLACES):
+            return {"ok": False, "error": "unknown place"}
         prio = max(1, min(5, int(body.get("priority", 1))))
-        auth = choose_authorization(body, pickup, dest)
+        auth = choose_authorization(body, pickup or "", dest)
         task = {
             "id": f"T{self._next_id()}",
-            "pickup": pickup,
+            "pickup": pickup or "",
             "destination": dest,
             "priority": prio,
             "authorization": auth,
@@ -348,321 +339,325 @@ class MultiRosBackend:
         }
         return self.send_tasks([task])
 
+    def submit_emergency(self, body: dict) -> dict:
+        dest = body.get("destination", "ICU")
+        if dest not in PLACES:
+            return {"ok": False, "error": "unknown place"}
+        if body.get("approved") is not True:
+            return {"ok": False, "error": "an emergency is only sent after you approve it"}
+        auth = choose_authorization(body, dest)
+        task = {
+            "id": f"E{self._next_id()}",
+            "pickup": body.get("pickup") or "",
+            "destination": dest,
+            "priority": 5,
+            "authorization": auth,
+            "payload": "emergency supplies",
+        }
+        return self.send_tasks([task])
+
     def submit_preset(self, preset: str) -> dict:
         try:
             tasks = build_preset_tasks(preset, self._next_id)
         except ValueError as exc:
-            return {"ok": False, "detail": str(exc)}
+            return {"ok": False, "error": str(exc)}
         return self.send_tasks(tasks)
 
     def snapshot(self) -> dict:
         now = time.time()
         with self.lock:
-            running = self.proc is not None and self.proc.poll() is None
+            alive = self.proc is not None and self.proc.poll() is None
             connected = (now - self.last_wall) < 3.0 if self.last_wall > 0 else False
+            if self.mock:
+                status = "running"
+            elif connected:
+                status = "running"
+            elif alive:
+                status = "starting"
+            else:
+                status = "stopped"
+
             robots = {}
             for rid in DEFAULT_ROBOT_IDS:
                 b = self.beacons.get(rid)
                 r = self.reservations.get(rid)
                 robots[rid] = {
-                    "beacon": b,
+                    "beacon": b if (b and (now - b.get("_wall", 0)) < 3.0) else None,
                     "doorways": (r.get("doorways", []) if r and (now - r.get("_wall", 0)) < 2.5 else []),
                 }
             return {
-                "running": running,
-                "connected": connected,
-                "mock": self.mock,
+                "status": status,
+                "error": self.error,
                 "cfg": self.cfg,
-                "places": sorted(PLACES.keys()),
                 "robots": robots,
                 "summary": self.summary,
-                "assignments": list(self.assignments)[:12],
-                "events": list(self.events)[:20],
+                "assignments": list(self.assignments)[:10],
+                "events": list(self.events)[:25],
             }
 
 
-# ------------------------------------------------------------------ HTML / CSS / JS UI
+# ------------------------------------------------------------------ A1-Style Clean Sidebar UI
 HTML_PAGE = r"""<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>BEMO Multi-Robot Fleet Control Panel</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BEMO Fleet Control</title>
 <style>
-  :root {
-    --bg: #0b1220; --card: #121c2f; --border: #23324d; --text: #e2e8f0; --muted: #94a3b8;
-    --teal: #14b8a6; --orange: #f97316; --purple: #a855f7; --red: #ef4444; --green: #22c55e; --blue: #3b82f6;
+:root{
+  --bg:#f3f5f2; --panel:#ffffff; --ink:#18201c; --mute:#66726c; --line:#dde2dd; --soft:#eef1ee;
+  --accent:#0f6b5c; --accent-ink:#fff; --warn:#b45309; --emerg:#c01c1c; --ok:#15803d; --shadow:0 1px 2px rgba(0,0,0,.06);
+  --teal:#0d9488; --orange:#ea580c; --purple:#7e22ce;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#101412; --panel:#1a1f1c; --ink:#e8ece9; --mute:#93a09a; --line:#2b332f; --soft:#232a26;
+    --accent:#3fb39d; --accent-ink:#06201b; --warn:#fb923c; --emerg:#ef4444; --ok:#4ade80; --shadow:none;
+    --teal:#2dd4bf; --orange:#fb923c; --purple:#c084fc;
   }
-  * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
-  h1 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 10px; }
-  .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
-  .topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
-  .pill { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); }
-  .pill.ok { background: rgba(34,197,94,.15); color: #86efac; border-color: rgba(34,197,94,.4); }
-  .pill.warn { background: rgba(249,115,22,.15); color: #fdba74; border-color: rgba(249,115,22,.4); }
-  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
-  .card h2 { margin: 0 0 10px 0; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-  .span-4 { grid-column: span 4; } .span-6 { grid-column: span 6; } .span-8 { grid-column: span 8; } .span-12 { grid-column: span 12; }
-  @media (max-width: 980px) { .span-4, .span-6, .span-8 { grid-column: span 12; } }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 110px; }
-  select, input[type=text] { background: #0b1220; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 8px; font-size: 13px; }
-  button { cursor: pointer; border: 0; border-radius: 7px; padding: 8px 12px; font-weight: 600; font-size: 13px; color: #fff; background: var(--blue); transition: opacity .15s; }
-  button:hover { opacity: .9; }
-  button.green { background: #16a34a; } button.red { background: #dc2626; } button.orange { background: #ea580c; }
-  button.purple { background: #7e22ce; } button.slate { background: #334155; }
-  .robot-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-  .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; margin-right: 6px; }
-  .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px; }
-  .kv div { background: rgba(15,23,42,.6); padding: 6px 8px; border-radius: 6px; }
-  .kv span { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; }
-  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
-  @media (max-width: 900px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
-  .kpi { background: rgba(15,23,42,.65); border: 1px solid var(--border); border-radius: 8px; padding: 8px; text-align: center; }
-  .kpi .v { font-size: 20px; font-weight: 700; } .kpi .k { font-size: 11px; color: var(--muted); }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); font-weight: 600; }
-  .log { max-height: 210px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
-  .log-item { padding: 4px 0; border-bottom: 1px solid rgba(35,50,77,.5); }
-  .badge { padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-  .b-p5 { background: rgba(239,68,68,.2); color: #fca5a5; }
-  .b-p1 { background: rgba(59,130,246,.2); color: #93c5fd; }
-  .b-idle { background: rgba(148,163,184,.18); color: #cbd5e1; }
-  .b-move { background: rgba(34,197,94,.2); color: #86efac; }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:460px;margin:0 auto;padding:12px 12px 90px;display:grid;gap:12px}
+header{display:flex;align-items:center;justify-content:space-between;padding:4px 2px}
+header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
+#pill{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:99px;background:var(--panel);border:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--mute);transition:all .25s}
+#pill i{width:8px;height:8px;border-radius:50%;background:var(--mute);transition:background .25s}
+#pill.running{color:var(--ok);border-color:var(--ok)} #pill.running i{background:var(--ok)}
+#pill.starting{color:var(--warn);border-color:var(--warn)} #pill.starting i{background:var(--warn);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.25}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:var(--shadow);transition:opacity .25s,filter .25s}
+.card.locked{opacity:.5;filter:grayscale(.4);pointer-events:none}
+.card h2{font-size:11px;text-transform:uppercase;letter-spacing:.9px;color:var(--mute);margin:0 0 10px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0}
+.lbl{font-size:12px;color:var(--mute);flex:0 0 78px}
+.cap{font-size:12px;color:var(--mute);margin:-2px 0 6px}
+select,input[type=text]{flex:1;min-width:0;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);font:inherit}
+select:focus,input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button{padding:8px 13px;border-radius:9px;border:1px solid var(--line);background:var(--soft);color:var(--ink);font:inherit;cursor:pointer;transition:transform .08s,background .15s,border-color .15s,filter .15s}
+button:hover{border-color:var(--accent)} button:active{transform:scale(.97)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.primary:hover{filter:brightness(1.08)}
+.wide{width:100%;padding:11px;font-size:14.5px}
+.seg{display:flex;flex:1}.seg button{flex:1;border-radius:0;margin-left:-1px;padding:8px 4px;font-size:13px}
+.seg button:first-child{border-radius:9px 0 0 9px;margin-left:0}.seg button:last-child{border-radius:0 9px 9px 0}
+.seg button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600;z-index:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:6px 11px;border-radius:99px;font-size:13px}
+.chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.chip.lock::after{content:" 🔒";font-size:11px}
+.emerg{background:transparent;color:var(--emerg);border:1.5px solid var(--emerg);font-weight:700;letter-spacing:.3px}
+.emerg:hover{background:var(--emerg);color:#fff}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;margin-top:8px}
+.kv div{display:flex;justify-content:space-between;border-bottom:1px dashed var(--line);padding:3px 0;font-size:13px}
+.kv span:first-child{color:var(--mute)}
+.bot{border:1px solid var(--line);border-left-width:4px;border-radius:10px;padding:9px 11px;margin-bottom:8px;background:var(--soft)}
+.bot:last-child{margin-bottom:0}
+.bot-head{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13.5px}
+.bot-meta{font-size:12px;color:var(--mute);margin-top:3px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--panel);border:1px solid var(--line);font-size:11.5px;font-weight:600}
+.tag.hi{border-color:var(--emerg);color:var(--emerg)}
+.tag.ok{border-color:var(--ok);color:var(--ok)}
+details summary{cursor:pointer;color:var(--mute);font-size:12.5px;margin-top:8px}
+#log,#psoLog{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:220px;overflow:auto;margin-top:8px}
+#log div,#psoLog div{padding:3px 0;border-bottom:1px solid var(--line)}
+.ACCESS_DENIED,.FAILED,.REJECTED{color:var(--emerg)} .COMPLETED{color:var(--ok)} .PREEMPTED{color:var(--warn)}
+#err{display:none;background:var(--emerg);color:#fff;padding:9px 12px;border-radius:10px;font-size:13px}
+#toast{position:fixed;left:50%;bottom:18px;transform:translate(-50%,40px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:13.5px;opacity:0;transition:all .25s;pointer-events:none;max-width:90vw;z-index:20}
+#toast.show{opacity:1;transform:translate(-50%,0)} #toast.bad{background:var(--emerg);color:#fff}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
+#modal.show{display:flex}
+#box{background:var(--panel);border-radius:14px;padding:18px;max-width:380px;width:100%;border:1.5px solid var(--emerg)}
+#box h3{margin:0 0 6px;color:var(--emerg);font-size:17px} #box p{margin:0 0 14px;color:var(--ink)}
+#box .row{margin:0;justify-content:flex-end}
+.danger{background:var(--emerg);color:#fff;border-color:var(--emerg);font-weight:700}
 </style>
 </head>
 <body>
-  <div class="topbar">
-    <div>
-      <h1>BEMO Multi-Robot Swarm Control Panel</h1>
-      <div class="sub">3x BEMO (Teal / Orange / Purple) &middot; Discrete PSO Scheduler &middot; /fleet/* Comms &middot; ICU (L2) &amp; OT (L3)</div>
-    </div>
-    <div class="row">
-      <span id="connPill" class="pill warn">Waiting for /fleet/state</span>
-      <span id="procPill" class="pill warn">Stack Stopped</span>
-    </div>
-  </div>
+<main>
+  <header><h1>BEMO Fleet Control (3x)</h1><span id="pill"><i></i><span id="pillTxt">stopped</span></span></header>
+  <div id="err"></div>
 
-  <div class="grid">
-    <!-- Stack Launcher -->
-    <div class="card span-6">
-      <h2>1. Gazebo Harmonic + RViz2 Stack</h2>
-      <div class="row" style="margin-bottom:10px;">
-        <label>Moving People Scenario
-          <select id="obsScenario">
-            <option value="dynamic" selected>dynamic (3 people)</option>
-            <option value="static">static (0 people)</option>
-            <option value="high_traffic">high_traffic (4 people)</option>
-          </select>
-        </label>
-        <label style="max-width:120px;">RViz2 GUI
-          <select id="useRviz">
-            <option value="true" selected>Show RViz2</option>
-            <option value="false">No RViz2</option>
-          </select>
-        </label>
-        <label style="max-width:120px;">Gazebo GUI
-          <select id="useHeadless">
-            <option value="false" selected>GUI</option>
-            <option value="true">Headless</option>
-          </select>
-        </label>
-      </div>
-      <div class="row">
-        <button class="green" onclick="startStack()">Launch 3-Robot Fleet</button>
-        <button class="red" onclick="stopStack()">Stop All</button>
-      </div>
-    </div>
+  <section class="card" id="envCard">
+    <h2>1 · Environment</h2>
+    <div class="seg" id="sc"></div>
+    <div class="cap" id="scCap" style="margin-top:6px"></div>
+    <div class="row"><span class="lbl">RViz2 GUI</span><div class="seg" id="rv"><button data-v="true">Show RViz2</button><button data-v="false">No RViz2</button></div></div>
+    <div class="row"><button class="primary wide" id="start">Launch 3-Robot Fleet</button></div>
+    <div class="row" style="margin-top:0"><button class="wide" id="stop">Stop</button></div>
+  </section>
 
-    <!-- One-Click Demo Presets -->
-    <div class="card span-6">
-      <h2>2. One-Click Swarm Demo Batches</h2>
-      <div class="row" style="gap:8px;">
-        <button onclick="sendPreset('routine_batch')">6-Task Concurrent Batch (PSO)</button>
-        <button class="red" onclick="sendPreset('emergency_icu')">Emergency ICU (P5, L2)</button>
-        <button class="orange" onclick="sendPreset('emergency_ot')">Emergency OT (P5, L3)</button>
-        <button class="purple" onclick="sendPreset('unauthorized_ot')">Unauthorized OT Test (L1)</button>
-      </div>
-      <div class="sub" style="margin-top:8px;">Tip: Click <b>6-Task Concurrent Batch</b>, wait 10s, then click <b>Emergency ICU</b> to demonstrate mid-run preemption + PSO re-optimization.</div>
-    </div>
+  <section class="card locked" id="orderCard">
+    <h2>2 · Orders <span id="orderHint" style="text-transform:none;letter-spacing:0;font-weight:500"></span></h2>
+    <div class="cap">Discrete PSO assigns each order to the best BEMO automatically.</div>
+    <div class="chips" id="dest"></div>
+    <div class="row"><button class="primary wide" id="send">Send Fleet Order</button></div>
+    <div class="row" style="margin-top:0"><button class="wide" id="batchBtn">Queue 6-Task Concurrent Batch (PSO)</button></div>
+    <details><summary>More options</summary>
+      <div class="row"><span class="lbl">Pick up at</span><select id="pick"></select></div>
+      <div class="row"><span class="lbl">Access</span><select id="auth"></select></div>
+      <div class="row"><button class="wide" id="unauthBtn">Test Unauthorized OT Delivery (Auth L1)</button></div>
+    </details>
+  </section>
 
-    <!-- KPI Strip -->
-    <div class="card span-12">
-      <h2>Fleet Performance &amp; Discrete PSO Telemetry</h2>
-      <div class="kpis">
-        <div class="kpi"><div class="v" id="kComp">0</div><div class="k">Completed</div></div>
-        <div class="kpi"><div class="v" id="kFail">0</div><div class="k">Failed</div></div>
-        <div class="kpi"><div class="v" id="kRej">0</div><div class="k">Access Denied</div></div>
-        <div class="kpi"><div class="v" id="kYield">0</div><div class="k">Doorway Yields</div></div>
-        <div class="kpi"><div class="v" id="kDead">0</div><div class="k">Deadlock Breaks</div></div>
-        <div class="kpi"><div class="v" id="kFit">—</div><div class="k">PSO Best Fitness</div></div>
-      </div>
-    </div>
+  <section class="card locked" id="emCard">
+    <h2>Emergency</h2>
+    <div class="row" style="margin-top:0"><span class="lbl">Go to</span><select id="eDest"></select></div>
+    <div class="row"><button class="emerg wide" id="emerg">🚨 Emergency…</button></div>
+    <div class="cap">Needs your approval first. Preempts the closest routine BEMO, re-runs PSO on the remaining queue, and grants full doorway right-of-way.</div>
+  </section>
 
-    <!-- 3 Robot Live Cards -->
-    <div class="card span-4" id="card-bemo_1" style="border-top:3px solid var(--teal);"></div>
-    <div class="card span-4" id="card-bemo_2" style="border-top:3px solid var(--orange);"></div>
-    <div class="card span-4" id="card-bemo_3" style="border-top:3px solid var(--purple);"></div>
-
-    <!-- Custom Task Form -->
-    <div class="card span-12">
-      <h2>3. Dispatch Custom Delivery Task (/delivery_tasks)</h2>
-      <div class="row">
-        <label>Pickup (optional)
-          <select id="pickup"><option value="">(None — direct)</option></select>
-        </label>
-        <label>Destination
-          <select id="dest"></select>
-        </label>
-        <label style="max-width:140px;">Priority
-          <select id="prio">
-            <option value="1">1 — Routine</option>
-            <option value="2">2 — Standard</option>
-            <option value="3">3 — Urgent</option>
-            <option value="5">5 — Emergency</option>
-          </select>
-        </label>
-        <label style="max-width:160px;">Access Level
-          <select id="auth">
-            <option value="auto" selected>Auto (room min)</option>
-            <option value="1">Level 1 (General)</option>
-            <option value="2">Level 2 (+ICU)</option>
-            <option value="3">Level 3 (+OT)</option>
-          </select>
-        </label>
-        <label>Payload
-          <input id="payload" type="text" value="medication" />
-        </label>
-        <button style="margin-top:16px;" onclick="sendCustom()">Send Task</button>
-      </div>
+  <section class="card">
+    <h2>Fleet (3 BEMOs)</h2>
+    <div id="fleetBots"></div>
+    <div class="kv">
+      <div><span>Completed</span><span id="mComp">0</span></div><div><span>Access denied</span><span id="mRej">0</span></div>
+      <div><span>Doorway yields</span><span id="mYield">0</span></div><div><span>Deadlock breaks</span><span id="mDead">0</span></div>
+      <div><span>Failed</span><span id="mFail">0</span></div><div><span>PSO fitness</span><span id="mFit">–</span></div>
     </div>
+    <details><summary>PSO assignments</summary><div id="psoLog"></div></details>
+    <details open><summary>Event log</summary><div id="log"></div></details>
+  </section>
+</main>
 
-    <!-- PSO Assignments -->
-    <div class="card span-6">
-      <h2>Discrete PSO Task Assignments (/fleet/assignments)</h2>
-      <table>
-        <thead><tr><th>Task</th><th>Robot</th><th>Prio</th><th>PSO Fitness</th><th>Iters</th></tr></thead>
-        <tbody id="assgnBody"><tr><td colspan="5" style="color:var(--muted);">No PSO assignments yet</td></tr></tbody>
-      </table>
-    </div>
-
-    <!-- Live Event Log -->
-    <div class="card span-6">
-      <h2>Live Fleet Event Log (/fleet/status)</h2>
-      <div class="log" id="eventLog"><div style="color:var(--muted);">Waiting for events...</div></div>
-    </div>
-  </div>
+<div id="toast"></div>
+<div id="modal"><div id="box">
+  <h3>Approve emergency?</h3>
+  <p id="mTxt"></p>
+  <div class="row"><button id="mNo">Cancel</button><button class="danger" id="mYes">Approve emergency</button></div>
+</div></div>
 
 <script>
-const COLORS = {
-  bemo_1: { name: "bemo_1 (Teal)", hex: "#14b8a6" },
-  bemo_2: { name: "bemo_2 (Orange)", hex: "#f97316" },
-  bemo_3: { name: "bemo_3 (Purple)", hex: "#a855f7" },
+const $ = s => document.querySelector(s);
+const api = (a, body) => fetch('/api/' + a, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})}).then(r => r.json());
+const nice = n => (n || '').replace(/_/g, ' ');
+const BOT_STYLE = {
+  bemo_1: {label:'bemo_1 (Teal)', color:'var(--teal)'},
+  bemo_2: {label:'bemo_2 (Orange)', color:'var(--orange)'},
+  bemo_3: {label:'bemo_3 (Purple)', color:'var(--purple)'},
 };
-let placesLoaded = false;
+const CAP = {
+  static: 'No moving people — pure 3-robot parallelism & doorway coordination.',
+  dynamic: 'Three people walking in the hospital corridor & Reception (clear of docks).',
+  high_traffic: 'Busy hospital with corridor + room walkers across all departments.',
+};
+let meta, running = false, dest = 'Ward', sel = {scenario:'dynamic', rviz:'true'}, lastHtml = {};
 
-async function post(url, body={}) {
-  const res = await fetch(url, { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body) });
-  return await res.json();
+function toast(msg, bad){
+  const t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : '');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.className = '', 3200);
 }
-function startStack() {
-  post("/api/start", {
-    obstacle_scenario: document.getElementById("obsScenario").value,
-    rviz: document.getElementById("useRviz").value === "true",
-    headless: document.getElementById("useHeadless").value === "true",
-  });
-}
-function stopStack() { post("/api/stop"); }
-function sendPreset(name) { post("/api/preset", { preset: name }); }
-function sendCustom() {
-  post("/api/task", {
-    pickup: document.getElementById("pickup").value,
-    destination: document.getElementById("dest").value,
-    priority: Number(document.getElementById("prio").value),
-    authorization: document.getElementById("auth").value,
-    payload: document.getElementById("payload").value,
-  });
+function setHtml(id, html){ if (lastHtml[id] !== html){ lastHtml[id] = html; $(id).innerHTML = html; } }
+
+function paint(){
+  document.querySelectorAll('#sc button').forEach(b => b.classList.toggle('on', b.dataset.v === sel.scenario));
+  document.querySelectorAll('#rv button').forEach(b => b.classList.toggle('on', b.dataset.v === sel.rviz));
+  $('#scCap').textContent = CAP[sel.scenario];
+  document.querySelectorAll('#dest .chip').forEach(b => b.classList.toggle('on', b.dataset.v === dest));
+  $('#send').textContent = 'Send BEMO to ' + nice(dest);
 }
 
-function renderRobotCard(rid, info) {
-  const meta = COLORS[rid];
-  const b = info && info.beacon;
-  const doors = (info && info.doorways && info.doorways.length) ? info.doorways.join(", ") : "None";
-  const st = b ? (b.state || "idle").toUpperCase() : "OFFLINE";
-  const badgeCls = st === "MOVING" ? "b-move" : "b-idle";
-  const taskTxt = (b && b.task_id) ? `${b.task_id} [P${b.priority}]` : "—";
-  const poseTxt = b ? `(${b.x.toFixed(2)}, ${b.y.toFixed(2)})` : "—";
-  const velTxt = b ? `v=${b.v.toFixed(2)} m/s` : "—";
-  const targetTxt = (b && b.target) ? b.target : "—";
-  const qLen = b ? b.queue_len : 0;
-  document.getElementById("card-" + rid).innerHTML = `
-    <div class="robot-head">
-      <strong><span class="dot" style="background:${meta.hex}"></span>${meta.name}</strong>
-      <span class="badge ${badgeCls}">${st}</span>
-    </div>
-    <div class="kv">
-      <div><span>Active Task</span>${taskTxt}</div>
-      <div><span>Target</span>${targetTxt}</div>
-      <div><span>Map Pose</span>${poseTxt}</div>
-      <div><span>Velocity</span>${velTxt}</div>
-      <div><span>Queued Tasks</span>${qLen}</div>
-      <div><span>Doorway Lock</span>${doors}</div>
+function render(s){
+  const st = s.status || 'stopped';
+  running = st === 'running';
+  $('#pill').className = st;
+  $('#pillTxt').textContent = st === 'starting' ? 'starting 3 BEMOs (~25 s)' : st;
+  for (const id of ['#orderCard','#emCard']) $(id).classList.toggle('locked', !running);
+  $('#orderHint').textContent = running ? '' : (st === 'starting' ? 'unlocks when fleet is ready' : 'launch fleet first');
+  $('#start').textContent = st === 'stopped' ? 'Launch 3-Robot Fleet' : 'Restart 3-Robot Fleet';
+  if (s.error){ $('#err').style.display = 'block'; $('#err').textContent = s.error; }
+
+  const botsHtml = Object.keys(BOT_STYLE).map(rid => {
+    const info = (s.robots || {})[rid] || {};
+    const b = info.beacon;
+    const doors = (info.doorways && info.doorways.length) ? 'Door: ' + info.doorways.join(', ') : 'No lock';
+    const state = b ? (b.state || 'idle') : 'offline';
+    const task = (b && b.task_id) ? `${b.task_id} → ${nice(b.target)} [P${b.priority}]` : (b ? 'Idle — waiting' : 'Not connected');
+    const pose = b ? `(${b.x.toFixed(1)}, ${b.y.toFixed(1)}) · ${b.v.toFixed(2)} m/s` : '—';
+    const cls = (b && b.priority >= 5) ? 'hi' : (state === 'moving' ? 'ok' : '');
+    return `<div class="bot" style="border-left-color:${BOT_STYLE[rid].color}">
+      <div class="bot-head"><span>${BOT_STYLE[rid].label}</span><span class="tag ${cls}">${state}</span></div>
+      <div class="bot-meta"><span>${task}</span><span>${pose}</span></div>
+      <div class="bot-meta"><span>Queue: ${b ? b.queue_len : 0}</span><span>${doors}</span></div>
     </div>`;
+  }).join('');
+  setHtml('#fleetBots', botsHtml);
+
+  const m = s.summary || {};
+  $('#mComp').textContent = m.completed ?? 0;
+  $('#mRej').textContent = m.rejected ?? 0;
+  $('#mYield').textContent = m.yield_count ?? 0;
+  $('#mDead').textContent = m.deadlock_breaks ?? 0;
+  $('#mFail').textContent = m.failed ?? 0;
+  $('#mFit').textContent = (m.last_pso_fitness != null) ? Number(m.last_pso_fitness).toFixed(1) : '–';
+
+  setHtml('#psoLog', (s.assignments || []).map(a =>
+    `<div><b>${a.task_id}</b> → ${a.robot_id} [P${a.priority}] · fit=${Number(a.fitness).toFixed(1)} (${a.iteration_count} it)</div>`
+  ).join('') || '<div style="color:var(--mute)">No PSO allocations yet</div>');
+
+  setHtml('#log', (s.events || []).map(e =>
+    `<div class="${e.event}">${e.time} · <b>${e.event}</b> — ${e.detail}</div>`
+  ).join('') || '<div style="color:var(--mute)">Waiting for events…</div>');
 }
 
-async function poll() {
-  try {
-    const res = await fetch("/api/state");
-    const s = await res.json();
-    if (!placesLoaded && s.places && s.places.length) {
-      const pSel = document.getElementById("pickup");
-      const dSel = document.getElementById("dest");
-      for (const p of s.places) {
-        pSel.add(new Option(p, p));
-        dSel.add(new Option(p, p));
-      }
-      dSel.value = s.places.includes("Ward") ? "Ward" : s.places[0];
-      placesLoaded = true;
-    }
-    const cPill = document.getElementById("connPill");
-    cPill.textContent = s.connected ? "ROS 2 Fleet Live" : (s.mock ? "UI Preview (Mock)" : "Waiting for /fleet/state");
-    cPill.className = "pill " + (s.connected ? "ok" : "warn");
-    const pPill = document.getElementById("procPill");
-    pPill.textContent = s.running ? `Running (${s.cfg.obstacle_scenario || "dynamic"})` : "Stack Stopped";
-    pPill.className = "pill " + (s.running ? "ok" : "warn");
-
-    const sum = s.summary || {};
-    document.getElementById("kComp").textContent = sum.completed ?? 0;
-    document.getElementById("kFail").textContent = sum.failed ?? 0;
-    document.getElementById("kRej").textContent = sum.rejected ?? 0;
-    document.getElementById("kYield").textContent = sum.yield_count ?? 0;
-    document.getElementById("kDead").textContent = sum.deadlock_breaks ?? 0;
-    document.getElementById("kFit").textContent = (sum.last_pso_fitness != null) ? Number(sum.last_pso_fitness).toFixed(1) : "—";
-
-    for (const rid of Object.keys(COLORS)) renderRobotCard(rid, (s.robots || {})[rid]);
-
-    const ab = document.getElementById("assgnBody");
-    if (s.assignments && s.assignments.length) {
-      ab.innerHTML = s.assignments.map(a => `
-        <tr>
-          <td><b>${a.task_id}</b></td>
-          <td>${a.robot_id}</td>
-          <td><span class="badge ${a.priority >= 5 ? 'b-p5' : 'b-p1'}">P${a.priority}</span></td>
-          <td>${Number(a.fitness).toFixed(2)}</td>
-          <td>${a.iteration_count}</td>
-        </tr>`).join("");
-    }
-    const el = document.getElementById("eventLog");
-    if (s.events && s.events.length) {
-      el.innerHTML = s.events.map(e => `<div class="log-item"><b>[${e.time}] ${e.event}</b> — ${e.detail}</div>`).join("");
-    }
-  } catch (err) {}
+async function poll(){
+  try { render(await (await fetch('/api/state')).json()); } catch(e){ $('#pillTxt').textContent = 'panel offline'; }
+  setTimeout(poll, 400);
 }
-setInterval(poll, 350);
-poll();
+
+async function init(){
+  meta = await (await fetch('/api/meta')).json();
+  if (meta.error){ $('#err').style.display = 'block'; $('#err').textContent = meta.error; }
+  const labels = {static:'Static', dynamic:'Dynamic', high_traffic:'High Traffic'};
+  $('#sc').innerHTML = meta.scenarios.map(v => `<button data-v="${v}">${labels[v]||v}</button>`).join('');
+  document.querySelectorAll('#sc button').forEach(b => b.onclick = () => { sel.scenario = b.dataset.v; paint(); });
+  document.querySelectorAll('#rv button').forEach(b => b.onclick = () => { sel.rviz = b.dataset.v; paint(); });
+
+  const names = meta.places.filter(n => n !== 'Dock');
+  $('#dest').innerHTML = names.map(n => `<button class="chip ${meta.restricted[n] ? 'lock' : ''}" data-v="${n}">${nice(n)}</button>`).join('');
+  document.querySelectorAll('#dest .chip').forEach(b => b.onclick = () => { dest = b.dataset.v; paint(); });
+  $('#eDest').innerHTML = names.map(n => `<option value="${n}">${nice(n)}${meta.restricted[n] ? ' (restricted)' : ''}</option>`).join('');
+  $('#eDest').value = names.includes('ICU') ? 'ICU' : names[0];
+  $('#pick').innerHTML = '<option value="">— none (go straight there) —</option>' + names.map(n => `<option value="${n}">${nice(n)}</option>`).join('');
+  const AUTHN = {auto:'auto (what the places need)', 1:'1 · ordinary (ICU / OT closed)', 2:'2 · ICU allowed', 3:'3 · ICU + OT allowed', 0:'0 · override (all open)'};
+  $('#auth').innerHTML = ['auto',1,2,3,0].map(a => `<option value="${a}">${AUTHN[a]}</option>`).join('');
+  paint(); poll();
+}
+
+$('#start').onclick = async () => {
+  const r = await api('start', {scenario: sel.scenario, rviz: sel.rviz === 'true'});
+  r.ok ? toast('Launching 3 BEMOs + RViz2… orders unlock in ~25 s') : toast(r.error || 'Launch failed', true);
+};
+$('#stop').onclick = () => api('stop').then(() => toast('Stopped'));
+$('#send').onclick = async () => {
+  const r = await api('go', {destination: dest, pickup: $('#pick').value, authorization: $('#auth').value, priority: 1});
+  r.ok ? toast('Order dispatched via PSO → ' + nice(dest)) : toast(r.error || 'Failed', true);
+};
+$('#batchBtn').onclick = async () => {
+  const r = await api('preset', {preset: 'routine_batch'});
+  r.ok ? toast('Sent 6 concurrent deliveries to Discrete PSO!') : toast(r.error || 'Failed', true);
+};
+$('#unauthBtn').onclick = async () => {
+  const r = await api('preset', {preset: 'unauthorized_ot'});
+  r.ok ? toast('Sent Unauthorized OT test (Auth L1) — check Event Log for ACCESS_DENIED') : toast(r.error || 'Failed', true);
+};
+
+const modal = $('#modal');
+$('#emerg').onclick = () => {
+  $('#mTxt').textContent = `Dispatch a Priority-5 emergency delivery to ${nice($('#eDest').value)}? The closest routine BEMO will be preempted immediately and PSO will rebalance the queue.`;
+  modal.classList.add('show');
+};
+$('#mNo').onclick = () => modal.classList.remove('show');
+$('#mYes').onclick = async () => {
+  modal.classList.remove('show');
+  const d = $('#eDest').value;
+  const r = await api('emergency', {destination: d, authorization: 'auto', approved: true});
+  r.ok ? toast('🚨 Emergency dispatched → ' + nice(d)) : toast(r.error || 'Failed', true);
+};
+
+init();
 </script>
 </body>
 </html>
@@ -678,12 +673,15 @@ def make_handler(backend: MultiRosBackend):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self):
             if self.path in ("/", "/index.html"):
                 self._send(200, HTML_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+            elif self.path == "/api/meta":
+                self._send(200, json.dumps(backend.meta()).encode("utf-8"), "application/json")
             elif self.path == "/api/state":
                 self._send(200, json.dumps(backend.snapshot()).encode("utf-8"), "application/json")
             else:
@@ -696,13 +694,16 @@ def make_handler(backend: MultiRosBackend):
                 body = json.loads(raw.decode("utf-8")) if raw else {}
             except ValueError:
                 body = {}
-            if self.path == "/api/start":
+            action = self.path.rsplit("/", 1)[-1]
+            if action == "start":
                 out = backend.start_stack(body)
-            elif self.path == "/api/stop":
+            elif action == "stop":
                 out = backend.stop_stack()
-            elif self.path == "/api/task":
-                out = backend.submit_custom(body)
-            elif self.path == "/api/preset":
+            elif action in ("go", "task"):
+                out = backend.submit_go(body)
+            elif action == "emergency":
+                out = backend.submit_emergency(body)
+            elif action == "preset":
                 out = backend.submit_preset(str(body.get("preset", "")))
             else:
                 self._send(404, b"not found", "text/plain")
@@ -713,7 +714,7 @@ def make_handler(backend: MultiRosBackend):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="BEMO Multi-Robot Swarm Control Panel")
+    parser = argparse.ArgumentParser(description="BEMO Multi-Robot Fleet Control Panel")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--mock", action="store_true", help="Run UI preview without ROS 2")
@@ -721,12 +722,14 @@ def main():
 
     backend = MultiRosBackend(mock=args.mock)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(backend))
-    print(f"BEMO Multi-Robot Control Panel running at http://{args.host}:{args.port} (mock={args.mock})")
+    print(f"BEMO Fleet Control Panel running at http://{args.host}:{args.port} (mock={args.mock})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down control panel...")
     finally:
+        if not args.mock:
+            backend.stop_stack()
         server.server_close()
 
 
