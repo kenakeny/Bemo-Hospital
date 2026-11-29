@@ -32,6 +32,7 @@ setup(
             'submit_task = robot_workshop.submit_task:main',
             'slam_metrics = robot_workshop.slam_metrics:main',
             'scenario_runner = robot_workshop.scenario_runner:main',
+            'fleet_node = robot_workshop.fleet_node:main',
         ],
     },
 )
