@@ -690,13 +690,13 @@
     <sensor name="bemo_rear_lidar" type="gpu_lidar">
       <gz_frame_id>${frame_prefix}rear_laser_link</gz_frame_id>
       <topic>${rn + '/scan_rear' if rn != '' else 'scan_rear'}</topic>
-      <update_rate>5</update_rate>
+      <update_rate>4</update_rate>
       <always_on>true</always_on>
       <visualize>false</visualize>
       <lidar>
         <scan>
           <horizontal>
-            <samples>180</samples>
+            <samples>90</samples>
             <resolution>1</resolution>
             <min_angle>-2.356</min_angle>
             <max_angle>2.356</max_angle>

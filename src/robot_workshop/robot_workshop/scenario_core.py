@@ -90,6 +90,15 @@ def scan_points_map(scan, pose, fov=SCAN_FOV, min_range=0.2, sensor_x=LASER_X, s
     return np.column_stack([lx + r * np.cos(a), ly + r * np.sin(a)])
 
 
+def _filter_peer_points(pts, peer_xys, radius=ROBOT.footprint_radius + 0.28):
+    """Drop map-frame hits belonging to fresh peer robots handled by PeerSafetyGuard."""
+    if not len(pts) or not peer_xys:
+        return pts
+    peers = np.asarray(peer_xys, dtype=float)
+    d = np.hypot(pts[:, None, 0] - peers[None, :, 0], pts[:, None, 1] - peers[None, :, 1])
+    return pts[(d > radius).all(axis=1)]
+
+
 class DynamicLayer:
     """Obstacles the saved map does not explain, remembered for a short time.
 
@@ -190,13 +199,14 @@ class DynamicLayer:
                 self._clear_hits.pop(key, None)
 
     def update_from_scan(self, t, pose, scan, sensor_key="front",
-                         sensor_x=LASER_X, sensor_yaw=0.0):
+                         sensor_x=LASER_X, sensor_yaw=0.0, peer_xys=None):
         """Expire old cells, add unexplained scan hits once per unique stamp, and ray-clear."""
         self._expire(t)
         if scan.stamp is not None and self._last_stamps.get(sensor_key) == scan.stamp:
             return
         self._last_stamps[sensor_key] = scan.stamp
-        self.update(t, scan_points_map(scan, pose, sensor_x=sensor_x, sensor_yaw=sensor_yaw))
+        pts = scan_points_map(scan, pose, sensor_x=sensor_x, sensor_yaw=sensor_yaw)
+        self.update(t, _filter_peer_points(pts, peer_xys))
         self.clear_rays(t, pose, scan, sensor_x=sensor_x, sensor_yaw=sensor_yaw)
 
     def points(self, persistent_only=False):
@@ -338,7 +348,7 @@ class MissionController:
         self.stop_distance = self._stop0 + 0.35 * extra       # (0.8 m/s -> 0.67 m; a big stop distance
         self.slow_distance = self._slow0 + 2.0 * extra        #  froze BEMO next to walls and goals)
         k = max(1.0, self.speed / 0.30)
-        self.lookahead = self._look0 * math.sqrt(k)
+        self.lookahead = min(0.85, self._look0 * math.sqrt(k))
         self.max_angular = min(1.6, max(0.8, 1.5 * self.speed))
 
     # ------------------------------------------------------------------ tasks
@@ -400,7 +410,7 @@ class MissionController:
         self.no_route_since = None
         self.log(event, task, "%s stage; target %s" % (task.stage, task.target))
 
-    def _corridor_clearance(self, scan, sensor_x, forward, live_margin):
+    def _corridor_clearance(self, scan, sensor_x, forward, live_margin, peer_xys=None):
         """Footprint-aware clearance along the robot's forward or rear corridor."""
         angles = np.asarray(scan.angles, dtype=float)
         ranges = np.asarray(scan.ranges, dtype=float)
@@ -423,9 +433,14 @@ class MissionController:
             self.pose.y + rx * s_th + ry * c_th,
         ])
         known = self.layer._explained(pts)
+        is_peer = np.zeros(len(pts), dtype=bool)
+        if peer_xys:
+            peers = np.asarray(peer_xys, dtype=float)
+            d_peer = np.hypot(pts[:, None, 0] - peers[None, :, 0], pts[:, None, 1] - peers[None, :, 1])
+            is_peer = (d_peer <= ROBOT.footprint_radius + 0.28).any(axis=1)
         along = sign * (rx - sensor_x)
         static_keep = known & (along > -0.05) & (np.abs(ry) <= ROBOT.footprint_radius + 0.04)
-        live_keep = (~known) & (sign * rx > -0.10) & (np.abs(ry) <= ROBOT.footprint_radius + 0.16)
+        live_keep = (~known) & (~is_peer) & (sign * rx > -0.10) & (np.abs(ry) <= ROBOT.footprint_radius + 0.16)
         dists = []
         if static_keep.any():
             dists.append(float(np.min(along[static_keep])))
@@ -433,16 +448,18 @@ class MissionController:
             dists.append(float(np.min(along[live_keep] - live_margin)))
         return min(dists) if dists else float("inf")
 
-    def _front(self, scan):
+    def _front(self, scan, peer_xys=None):
         """Distance used to stop.  A hit the map explains (wall) counts as measured; a hit it does
         not explain (a person) counts ``dynamic_margin`` shorter, so BEMO stops earlier for people."""
-        return self._corridor_clearance(scan, LASER_X, forward=True, live_margin=self.dynamic_margin)
+        return self._corridor_clearance(scan, LASER_X, forward=True,
+                                        live_margin=self.dynamic_margin, peer_xys=peer_xys)
 
-    def _rear(self, rear_scan):
+    def _rear(self, rear_scan, peer_xys=None):
         """Footprint-aware rear clearance used to gate reversing maneuvers."""
         if rear_scan is None:
             return 0.0
-        return self._corridor_clearance(rear_scan, REAR_LASER_X, forward=False, live_margin=0.25)
+        return self._corridor_clearance(rear_scan, REAR_LASER_X, forward=False,
+                                        live_margin=0.25, peer_xys=peer_xys)
 
     def _exit_exempt_zones(self, task):
         """Zones containing the robot's current pose so it can exit a restricted room safely."""
@@ -462,16 +479,18 @@ class MissionController:
                 self.person_radius if mask_radius is None else mask_radius,
                 persistent_only,
             )
+            has_live = bool(mask.any())
             res = plan_route(
                 self.grid, self.info, (pose.x, pose.y), target,
                 self.radius if radius is None else radius, True,
                 authorization=task.authorization, exempt_zones=exempt,
-                smooth=self.smooth, algorithm=self.algorithm, extra_blocked=mask,
+                smooth=self.smooth, algorithm=self.algorithm,
+                extra_blocked=mask if has_live else None,
             )
             m["plans"] += 1
             m["expanded"] += int(res.get("expanded", 0))
             m["plan_ms"] += float(res.get("plan_ms", 0.0))
-            return res, bool(mask.any())
+            return res, has_live
 
         def length_of(res):
             p = res["path_xy"]
@@ -596,7 +615,7 @@ class MissionController:
         end_live = float(np.hypot(live[:, 0] - x, live[:, 1] - y).min())
         return end_live, min_live, min_wall
 
-    def _personal_space(self, t, pose, scan, rear_scan=None, rear_ok=False):
+    def _personal_space(self, t, pose, scan, rear_scan=None, rear_ok=False, peer_xys=None):
         """Last line of defence, in every state (also when parked or waiting): if a live obstacle
         the saved map does not explain (a person, a box) comes within GUARD_RADIUS of BEMO,
         choose a collision-free escape arc away from it. Returns (v, w) or None."""
@@ -612,7 +631,7 @@ class MissionController:
         if not pts_list:
             return None
         pts = np.vstack(pts_list)
-        live = pts[~self.layer._explained(pts)]
+        live = _filter_peer_points(pts[~self.layer._explained(pts)], peer_xys)
         if not len(live):
             return None
         d = np.hypot(live[:, 0] - pose.x, live[:, 1] - pose.y)
@@ -682,7 +701,7 @@ class MissionController:
             return False
         return bool(self.layer.dist[rw, c] > ROBOT.footprint_radius + 0.07)
 
-    def step(self, t, pose, scan=None, rear_scan=None):
+    def step(self, t, pose, scan=None, rear_scan=None, peer_xys=None):
         self.t, self.pose = t, pose
         if self.active is not None and self.last_pose is not None:
             self._m(self.active)["distance_m"] += math.hypot(pose.x - self.last_pose.x,
@@ -707,13 +726,13 @@ class MissionController:
                 self.next_scan_invalid_log = t + 2.0
             return 0.0, 0.0
 
-        self.layer.update_from_scan(t, pose, scan, "front", LASER_X, 0.0)
+        self.layer.update_from_scan(t, pose, scan, "front", LASER_X, 0.0, peer_xys=peer_xys)
         if rear_ok:
-            self.layer.update_from_scan(t, pose, rear_scan, "rear", REAR_LASER_X, math.pi)
-        self.front = self._front(scan)
-        self.rear = self._rear(rear_scan) if rear_ok else 0.0
+            self.layer.update_from_scan(t, pose, rear_scan, "rear", REAR_LASER_X, math.pi, peer_xys=peer_xys)
+        self.front = self._front(scan, peer_xys=peer_xys)
+        self.rear = self._rear(rear_scan, peer_xys=peer_xys) if rear_ok else 0.0
 
-        yielded = self._personal_space(t, pose, scan, rear_scan, rear_ok)
+        yielded = self._personal_space(t, pose, scan, rear_scan, rear_ok, peer_xys=peer_xys)
         if yielded is not None:
             if self.progress_pose is not None:
                 self.progress_t += self.dt

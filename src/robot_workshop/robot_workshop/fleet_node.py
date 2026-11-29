@@ -13,7 +13,7 @@ import math
 from typing import Any
 
 import rclpy
-from geometry_msgs.msg import Point, PoseStamped, Twist
+from geometry_msgs.msg import Point, PoseStamped, TwistStamped
 from nav_msgs.msg import OccupancyGrid
 from nav_msgs.msg import Path as PathMsg
 from rclpy.node import Node
@@ -25,7 +25,7 @@ from rclpy.qos import (
 )
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
-from std_msgs.msg import String
+from std_msgs.msg import Float32, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -34,11 +34,12 @@ from .motion import Pose
 from .restricted_zones import RESTRICTED_ZONES
 from .scenario_core import Scan, scan_from_msg, scan_is_valid
 from .swarm_core import (
+    ALLOCATORS,
     DEFAULT_DOCK_POSES,
     DEFAULT_ROBOT_IDS,
     ROBOT_COLORS,
-    DiscretePSOScheduler,
     SwarmFleet,
+    make_scheduler,
 )
 from .task_queue import DeliveryTask
 
@@ -46,7 +47,7 @@ from .task_queue import DeliveryTask
 class FleetCoordinator(Node):
     """ROS 2 Node bridging ``SwarmFleet`` to namespaced BEMO robots and ``/fleet/*``."""
 
-    ACCEL_UP = 0.7
+    ACCEL_UP = 1.2
     ACCEL_DOWN = 2.0
     ANG_ACCEL = 3.5
 
@@ -56,11 +57,12 @@ class FleetCoordinator(Node):
         self.declare_parameter("robot_ids", list(DEFAULT_ROBOT_IDS))
         self.declare_parameter("algorithm", "astar")
         self.declare_parameter("controller", "pursuit")
-        self.declare_parameter("speed", 0.30)
-        self.declare_parameter("lookahead", 0.70)
+        self.declare_parameter("speed", 0.35)
+        self.declare_parameter("lookahead", 0.50)
         self.declare_parameter("robot_radius", 0.40)
         self.declare_parameter("goal_tolerance", 0.20)
         self.declare_parameter("stop_distance", 0.50)
+        self.declare_parameter("allocator", "pso")
         self.declare_parameter("pso_swarm_size", 24)
         self.declare_parameter("pso_max_iter", 35)
 
@@ -68,9 +70,11 @@ class FleetCoordinator(Node):
         self.robot_ids: tuple[str, ...] = tuple(str(r) for r in raw_ids)
 
         self.fleet: SwarmFleet | None = None
+        self._want_speed: float | None = None
         self.scans: dict[str, Scan | None] = {rid: None for rid in self.robot_ids}
         self.rear_scans: dict[str, Scan | None] = {rid: None for rid in self.robot_ids}
         self._cmd_state: dict[str, tuple[float, float, float]] = {}
+        self._zero_sent_at: dict[str, float] = {}
         self._last_path_sig: dict[str, tuple[int, int] | None] = {
             rid: None for rid in self.robot_ids
         }
@@ -95,6 +99,7 @@ class FleetCoordinator(Node):
         # Shared subscriptions
         self.create_subscription(OccupancyGrid, "/map", self.on_map, transient_qos)
         self.create_subscription(String, "/delivery_tasks", self.on_task, 10)
+        self.create_subscription(Float32, "/bemo_speed", self.on_speed, 10)
 
         # Per-robot subscriptions & publishers
         self.cmd_pubs: dict[str, Any] = {}
@@ -112,7 +117,9 @@ class FleetCoordinator(Node):
                 lambda msg, r=rid: self.on_rear_scan(r, msg),
                 qos_profile_sensor_data,
             )
-            self.cmd_pubs[rid] = self.create_publisher(Twist, f"/{rid}/cmd_vel", 10)
+            self.cmd_pubs[rid] = self.create_publisher(
+                TwistStamped, f"/{rid}/diff_drive_controller/cmd_vel", 10
+            )
             self.path_pubs[rid] = self.create_publisher(
                 PathMsg, f"/{rid}/planned_path", transient_qos
             )
@@ -136,8 +143,8 @@ class FleetCoordinator(Node):
 
         self.publish_status("READY", "waiting for /map and /delivery_tasks")
         self.get_logger().info(
-            "fleet_coordinator ready for robots=%s (algorithm=%s, controller=%s)"
-            % (list(self.robot_ids), self.param("algorithm"), self.param("controller"))
+            "fleet_coordinator ready for robots=%s (allocator=%s, algorithm=%s, controller=%s)"
+            % (list(self.robot_ids), self.param("allocator"), self.param("algorithm"), self.param("controller"))
         )
 
     def param(self, name: str) -> Any:
@@ -152,11 +159,15 @@ class FleetCoordinator(Node):
             return
 
         grid, info = occupancy_to_numpy(msg)
-        speed = float(self.param("speed"))
-        scheduler = DiscretePSOScheduler(
+        speed = self._want_speed if self._want_speed is not None else float(self.param("speed"))
+        allocator = str(self.param("allocator")).strip().lower()
+        if allocator not in ALLOCATORS:
+            allocator = "pso"
+        scheduler = make_scheduler(
+            allocator,
+            nominal_speed=speed,
             swarm_size=int(self.param("pso_swarm_size")),
             max_iter=int(self.param("pso_max_iter")),
-            nominal_speed=speed,
         )
         ctrl_kwargs = {
             "algorithm": str(self.param("algorithm")),
@@ -173,14 +184,22 @@ class FleetCoordinator(Node):
             robot_ids=self.robot_ids,
             dock_poses=DEFAULT_DOCK_POSES,
             scheduler=scheduler,
+            allocator=allocator,
             controller_kwargs=ctrl_kwargs,
             on_event=self.on_fleet_event,
         )
-        self.publish_status("MAP_READY", f"initialized SwarmFleet for {list(self.robot_ids)}")
+        self.publish_status("MAP_READY", f"initialized SwarmFleet ({allocator}) for {list(self.robot_ids)}")
         self.get_logger().info(
-            "map received (%dx%d @ %.3f m): SwarmFleet initialized"
-            % (info.width, info.height, info.resolution)
+            "map received (%dx%d @ %.3f m): SwarmFleet initialized (allocator=%s, speed=%.2f)"
+            % (info.width, info.height, info.resolution, allocator, speed)
         )
+
+    def on_speed(self, msg: Float32) -> None:
+        speed = max(0.05, min(1.00, float(msg.data)))
+        self._want_speed = speed
+        if self.fleet is not None:
+            self.fleet.set_speed(speed)
+            self.publish_status("", "")
 
     def on_scan(self, robot_id: str, msg: LaserScan) -> None:
         self.scans[robot_id] = scan_from_msg(msg, stamp=self.now())
@@ -246,8 +265,10 @@ class FleetCoordinator(Node):
             self._published_assignment_idx += 1
 
     def publish_status(self, event: str, detail: str = "") -> None:
+        speed = self.fleet.speed if self.fleet is not None else float(self._want_speed or self.param("speed"))
         data: dict[str, Any] = {
             "t": round(self.now(), 2),
+            "speed": round(speed, 2),
             "event": event,
             "detail": detail,
             "summary": self.fleet.fleet_summary() if self.fleet is not None else {},
@@ -316,9 +337,12 @@ class FleetCoordinator(Node):
     ) -> None:
         now = self.now()
         last_t, v0, w0 = self._cmd_state.get(robot_id, (now, 0.0, 0.0))
-        dt = min(0.2, max(0.0, now - last_t))
         if linear == 0.0 and angular == 0.0:
+            if v0 == 0.0 and w0 == 0.0 and (now - self._zero_sent_at.get(robot_id, -9.0)) < 0.25:
+                return
+            self._zero_sent_at[robot_id] = now
             smooth = False
+        dt = min(0.2, max(0.0, now - last_t))
         if smooth:
             dv_limit = (
                 self.ACCEL_UP * dt if abs(linear) > abs(v0) else self.ACCEL_DOWN * dt
@@ -328,9 +352,11 @@ class FleetCoordinator(Node):
             angular = w0 + max(-dw_limit, min(dw_limit, angular - w0))
         self._cmd_state[robot_id] = (now, float(linear), float(angular))
 
-        msg = Twist()
-        msg.linear.x = float(linear)
-        msg.angular.z = float(angular)
+        msg = TwistStamped()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = f"{robot_id}/base_link"
+        msg.twist.linear.x = float(linear)
+        msg.twist.angular.z = float(angular)
         self.cmd_pubs[robot_id].publish(msg)
 
     def stop_robot(self, robot_id: str) -> None:
@@ -342,8 +368,17 @@ class FleetCoordinator(Node):
             return
 
         now = self.now()
+        poses = {rid: self.get_pose(rid) for rid in self.robot_ids}
+        # Refresh live peer poses/stamps before stepping any robot so no peer LiDAR leaks into DynamicLayer.
+        for rid, pose in poses.items():
+            if pose is not None:
+                self.fleet.poses[rid] = pose
+                beacon = self.fleet.beacons.get(rid)
+                if beacon is not None:
+                    beacon.x, beacon.y, beacon.theta, beacon.stamp = pose.x, pose.y, pose.theta, now
+
         for rid in self.robot_ids:
-            pose = self.get_pose(rid)
+            pose = poses[rid]
             if pose is None:
                 self.stop_robot(rid)
                 self.get_logger().info(
@@ -364,8 +399,11 @@ class FleetCoordinator(Node):
                         "waiting for fresh valid /%s/scan" % rid,
                         throttle_duration_sec=2.0,
                     )
-                self.fleet.step_robot(rid, now, pose, None, valid_rear)
                 self.stop_robot(rid)
+                beacon = self.fleet.beacons.get(rid)
+                if beacon is not None:
+                    beacon.v = 0.0
+                    beacon.w = 0.0
                 continue
 
             v, w = self.fleet.step_robot(rid, now, pose, front_scan, valid_rear)
@@ -562,6 +600,8 @@ class FleetCoordinator(Node):
                 markers.append(sphere)
 
         self.markers_pub.publish(MarkerArray(markers=markers))
+        if self.fleet is not None:
+            self.publish_status("", "")
 
     def destroy_node(self) -> bool:
         try:

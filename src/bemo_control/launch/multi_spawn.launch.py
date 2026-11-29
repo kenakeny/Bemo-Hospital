@@ -1,5 +1,6 @@
 """Launch 3 namespaced BEMO robots in the ARC Hospital Gazebo Harmonic world."""
 
+import launch.logging
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -40,6 +41,24 @@ ROBOTS = [
         'z': '0.02',
     },
 ]
+
+
+def _chain_on_exit(target_action, next_actions, label):
+    """Register an OnProcessExit handler that logs non-zero exits before continuing."""
+    def _on_exit(event, _context):
+        if event.returncode != 0:
+            launch.logging.get_logger('multi_spawn').error(
+                f'{label} exited with code {event.returncode}; '
+                'continuing startup sequence.'
+            )
+        return list(next_actions)
+
+    return RegisterEventHandler(
+        OnProcessExit(
+            target_action=target_action,
+            on_exit=_on_exit,
+        )
+    )
 
 
 def generate_launch_description():
@@ -103,6 +122,7 @@ def generate_launch_description():
     bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
+        name='fleet_gz_bridge',
         output='screen',
         arguments=bridge_args,
         parameters=[{'use_sim_time': True}],
@@ -154,6 +174,12 @@ def generate_launch_description():
         gz,
         gz_gui,
         bridge,
+    ]
+
+    spawner_timeouts = [
+        '--controller-manager-timeout', '30',
+        '--switch-timeout', '20',
+        '--service-call-timeout', '20',
     ]
 
     spawn_nodes = []
@@ -209,6 +235,7 @@ def generate_launch_description():
             arguments=[
                 'joint_state_broadcaster',
                 '-c', f'/{name}/controller_manager',
+                *spawner_timeouts,
             ],
             output='screen',
         )
@@ -220,61 +247,47 @@ def generate_launch_description():
             arguments=[
                 'diff_drive_controller',
                 '-c', f'/{name}/controller_manager',
+                *spawner_timeouts,
                 '--controller-ros-args',
                 f'-r /{name}/diff_drive_controller/odom:=/{name}/odom',
             ],
             output='screen',
         )
 
-        # Twist -> TwistStamped relay isolated per robot namespace
-        cmd_vel_relay = Node(
-            package='arc_gazebo',
-            executable='cmd_vel_relay.py',
-            namespace=name,
-            output='screen',
-            parameters=[{'use_sim_time': True}],
-            remappings=[
-                ('/cmd_vel', f'/{name}/cmd_vel'),
-                (
-                    '/diff_drive_controller/cmd_vel',
-                    f'/{name}/diff_drive_controller/cmd_vel',
-                ),
-            ],
-        )
-
-        actions.extend([state_publisher, cmd_vel_relay])
+        actions.append(state_publisher)
         spawn_nodes.append(spawn)
         joint_state_nodes.append(joint_state)
         diff_drive_nodes.append(diff_drive)
 
-    # Sequence entity creation (bemo_1 -> bemo_2 -> bemo_3 -> dynamic_obstacles)
-    # to avoid Gazebo entity-spawning contention while activating each robot's
-    # controllers as soon as its model finishes spawning.
+    # Sequence all Gazebo model spawns first (bemo_1 -> bemo_2 -> bemo_3 -> dynamic_obstacles),
+    # then activate controllers sequentially (jsb_1 -> ddc_1 -> jsb_2 -> ddc_2 -> jsb_3 -> ddc_3)
+    # once spawn_bemo_3 exits so Gazebo is not stalled on entity creation and spawners do not
+    # contend on the controller_manager spawner lock.
+    controller_steps = []
+    for idx, robot in enumerate(ROBOTS):
+        name = robot['name']
+        controller_steps.append((joint_state_nodes[idx], f'spawner_jsb_{name}'))
+        controller_steps.append((diff_drive_nodes[idx], f'spawner_ddc_{name}'))
+
     actions.append(spawn_nodes[0])
 
-    for idx in range(len(ROBOTS)):
-        on_spawn_exit = [joint_state_nodes[idx]]
+    for idx, robot in enumerate(ROBOTS):
+        name = robot['name']
         if idx + 1 < len(ROBOTS):
-            on_spawn_exit.append(spawn_nodes[idx + 1])
+            on_spawn_exit = [spawn_nodes[idx + 1]]
         else:
-            on_spawn_exit.append(dynamic_obstacles)
+            on_spawn_exit = [dynamic_obstacles, controller_steps[0][0]]
 
         actions.append(
-            RegisterEventHandler(
-                OnProcessExit(
-                    target_action=spawn_nodes[idx],
-                    on_exit=on_spawn_exit,
-                )
-            )
+            _chain_on_exit(spawn_nodes[idx], on_spawn_exit, f'spawn_{name}')
         )
 
-        actions.append(
-            RegisterEventHandler(
-                OnProcessExit(
-                    target_action=joint_state_nodes[idx],
-                    on_exit=[diff_drive_nodes[idx]],
-                )
-            )
+    for idx, (spawner_node, label) in enumerate(controller_steps):
+        next_actions = (
+            [controller_steps[idx + 1][0]]
+            if idx + 1 < len(controller_steps)
+            else []
         )
+        actions.append(_chain_on_exit(spawner_node, next_actions, label))
 
     return LaunchDescription(actions)

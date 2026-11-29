@@ -17,6 +17,7 @@ from robot_workshop.swarm_core import (
     DiscretePSOScheduler,
     DoorwayRegistry,
     FleetBeacon,
+    GreedyDistanceScheduler,
     PeerSafetyGuard,
     SwarmFleet,
     TaskAssignment,
@@ -510,3 +511,43 @@ class TestSwarmFleet:
         assert summary["failed_count"] == 0
         assert peer_contact_steps == 0
         assert min_center_dist >= 2.0 * ROBOT.footprint_radius
+
+    def test_priority_distance_scheduler_and_fleet_integration(self):
+        sched = GreedyDistanceScheduler(nominal_speed=0.35)
+        states = {
+            rid: {"pose": DEFAULT_DOCK_POSES[rid], "remaining_s": 0.0}
+            for rid in DEFAULT_ROBOT_IDS
+        }
+        tasks = [
+            DeliveryTask.from_dict({"id": "BAD_OT", "destination": "Operating_Theatre", "priority": 4, "authorization": 1}),
+            DeliveryTask.from_dict({"id": "URG_ICU", "pickup": "Emergency", "destination": "ICU", "priority": 5, "authorization": 2}),
+            DeliveryTask.from_dict({"id": "RT_WARD", "pickup": "Pharmacy", "destination": "Ward", "priority": 1, "authorization": 1}),
+            DeliveryTask.from_dict({"id": "RT_REC", "pickup": "Laboratory", "destination": "Reception", "priority": 1, "authorization": 1}),
+        ]
+        res = sched.allocate(tasks, states)
+        assert res.allocator == "priority_distance"
+        assert [tid for tid, _ in res.rejected] == ["BAD_OT"]
+        assert set(res.assignments.keys()) == {"URG_ICU", "RT_WARD", "RT_REC"}
+        assert len(set(res.assignments.values())) == 3
+
+        grid, info = _synthetic_hospital_map()
+        fleet = SwarmFleet(grid, info, allocator="priority_distance")
+        fleet.submit_tasks(tasks[1:], t=0.0)
+        summary = fleet.fleet_summary()
+        assert summary["allocator"] == "priority_distance"
+        assert summary["pso_runs"] == 1
+
+    def test_idle_docked_robots_stay_still_without_deadlock_breaks(self):
+        grid, info = _synthetic_hospital_map()
+        fleet = SwarmFleet(grid, info)
+        dt = 0.05
+        poses = {rid: Pose(p.x, p.y, p.theta) for rid, p in DEFAULT_DOCK_POSES.items()}
+        for k in range(int(5.0 / dt)):
+            t = k * dt
+            for rid in DEFAULT_ROBOT_IDS:
+                peers = [poses[p] for p in DEFAULT_ROBOT_IDS if p != rid]
+                scan = _raycast_scan_with_peers(grid, info, poses[rid], peers, t, 0.30, 0.0)
+                rear = _raycast_scan_with_peers(grid, info, poses[rid], peers, t, -0.30, math.pi)
+                v, w = fleet.step_robot(rid, t, poses[rid], scan, rear)
+                assert v == 0.0 and w == 0.0
+        assert fleet.fleet_summary()["deadlock_breaks"] == 0

@@ -148,12 +148,16 @@ def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True
     )
     obstacles = base_obstacles if extra_blocked is None else (base_obstacles | extra_blocked)
     rad_cells = int(math.ceil(radius_m / info.resolution))
-    if extra_blocked is None:                           # nothing live: the inflated map is reusable
-        blocked = inflated_cache.get(rad_cells)
-        if blocked is None:
-            blocked = inflated_cache[rad_cells] = fast_inflate(obstacles, rad_cells)
+    if extra_blocked is None:                           # nothing live: reuse inflated map and clearance penalty
+        cached = inflated_cache.get(rad_cells)
+        if cached is None:
+            blocked = fast_inflate(obstacles, rad_cells)
+            penalty = clearance_penalty(blocked, info.resolution, margin_m=0.45, weight=2.0)
+            cached = inflated_cache[rad_cells] = (blocked, penalty)
+        blocked, penalty = cached
     else:
         blocked = fast_inflate(obstacles, rad_cells)
+        penalty = clearance_penalty(blocked, info.resolution, margin_m=0.45, weight=2.0)
     height, width = blocked.shape
     explored = float(((grid >= 0) & (grid < 65)).sum()) * info.resolution ** 2
     facts = ("map %d x %d cells, lower-left corner (%.1f, %.1f), %.0f m2 of explored floor"
@@ -177,12 +181,6 @@ def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True
         cells[label] = free
         out[label + "_snap_m"] = math.hypot(free[0] - row, free[1] - col) * info.resolution
     started = time.perf_counter()
-    penalty = clearance_penalty(
-    blocked,
-    info.resolution,
-    margin_m=0.45,
-    weight=2.0
-)
     if penalty is None:
         raise RuntimeError("SciPy is required for wall-clearance penalties")
 

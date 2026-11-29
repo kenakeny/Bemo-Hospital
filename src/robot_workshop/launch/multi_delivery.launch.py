@@ -7,7 +7,12 @@ and optionally RViz2 with ``multi_bemo.rviz``.
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+    TimerAction,
+)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
@@ -15,6 +20,7 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
+from robot_workshop.scenarios import OBSTACLE_SCENARIO
 
 # Exact map-frame dock poses matching multi_spawn.launch.py (map = world - (1.5, 7.0)).
 FLEET_DOCKS = (
@@ -24,11 +30,13 @@ FLEET_DOCKS = (
 )
 
 
-def generate_launch_description() -> LaunchDescription:
+def _setup(context, *args, **kwargs):
+    scenario = LaunchConfiguration("scenario").perform(context)
+    if scenario not in OBSTACLE_SCENARIO:
+        raise RuntimeError(f"scenario must be one of {sorted(OBSTACLE_SCENARIO)}")
     use_sim_time = ParameterValue(LaunchConfiguration("use_sim_time"), value_type=bool)
     bemo_share = FindPackageShare("bemo_control")
 
-    # 1. Multi-robot Gazebo simulation + controllers + LiDAR bridges + staff obstacles
     multi_spawn = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             PathJoinSubstitution([bemo_share, "launch", "multi_spawn.launch.py"])
@@ -36,14 +44,11 @@ def generate_launch_description() -> LaunchDescription:
         launch_arguments={
             "headless": LaunchConfiguration("headless"),
             "render_engine": LaunchConfiguration("render_engine"),
-            "obstacle_scenario": LaunchConfiguration("obstacle_scenario"),
-            "obstacle_autostart_delay_s": LaunchConfiguration(
-                "obstacle_autostart_delay_s"
-            ),
+            "obstacle_scenario": OBSTACLE_SCENARIO[scenario],
+            "obstacle_autostart_delay_s": LaunchConfiguration("obstacle_autostart_delay_s"),
         }.items(),
     )
 
-    # 2. Shared hospital map server + lifecycle manager
     map_server = Node(
         package="nav2_map_server",
         executable="map_server",
@@ -67,7 +72,6 @@ def generate_launch_description() -> LaunchDescription:
         }],
     )
 
-    # 3. Three namespaced AMCL localizers with per-namespace lifecycle managers
     amcl_nodes = []
     for rid, init_x, init_y, init_yaw in FLEET_DOCKS:
         amcl = Node(
@@ -103,7 +107,6 @@ def generate_launch_description() -> LaunchDescription:
         )
         amcl_nodes.extend([amcl, amcl_lifecycle])
 
-    # 4. Multi-robot fleet coordinator
     fleet_node = Node(
         package="robot_workshop",
         executable="fleet_node",
@@ -114,64 +117,55 @@ def generate_launch_description() -> LaunchDescription:
             "algorithm": LaunchConfiguration("algorithm"),
             "controller": LaunchConfiguration("controller"),
             "speed": ParameterValue(LaunchConfiguration("speed"), value_type=float),
-            "pso_swarm_size": ParameterValue(
-                LaunchConfiguration("pso_swarm_size"), value_type=int
-            ),
-            "pso_max_iter": ParameterValue(
-                LaunchConfiguration("pso_max_iter"), value_type=int
-            ),
+            "allocator": LaunchConfiguration("allocator"),
+            "pso_swarm_size": ParameterValue(LaunchConfiguration("pso_swarm_size"), value_type=int),
+            "pso_max_iter": ParameterValue(LaunchConfiguration("pso_max_iter"), value_type=int),
         }],
     )
 
-    # 5. Optional RViz2 visualization
     rviz = Node(
         package="rviz2",
         executable="rviz2",
         name="rviz2",
         output="screen",
-        arguments=[
-            "-d",
-            PathJoinSubstitution([bemo_share, "rviz", "multi_bemo.rviz"]),
-        ],
+        arguments=["-d", PathJoinSubstitution([bemo_share, "rviz", "multi_bemo.rviz"])],
         parameters=[{"use_sim_time": use_sim_time}],
         condition=IfCondition(LaunchConfiguration("rviz")),
     )
 
-    return LaunchDescription([
-        DeclareLaunchArgument("use_sim_time", default_value="true"),
-        DeclareLaunchArgument("headless", default_value="false"),
-        DeclareLaunchArgument(
-            "render_engine", default_value="ogre", choices=["ogre", "ogre2"]
-        ),
-        DeclareLaunchArgument(
-            "obstacle_scenario",
-            default_value="dynamic",
-            choices=["static", "dynamic", "high_traffic"],
-        ),
-        DeclareLaunchArgument("obstacle_autostart_delay_s", default_value="5.0"),
-        DeclareLaunchArgument(
-            "map",
-            default_value=PathJoinSubstitution(
-                [bemo_share, "maps", "hospital_map.yaml"]
-            ),
-            description="Absolute path to the saved hospital map YAML file",
-        ),
-        DeclareLaunchArgument(
-            "algorithm",
-            default_value="astar",
-            choices=["astar", "dijkstra", "astar8", "dijkstra8"],
-        ),
-        DeclareLaunchArgument(
-            "controller", default_value="pursuit", choices=["pursuit", "pid"]
-        ),
-        DeclareLaunchArgument("speed", default_value="0.30"),
-        DeclareLaunchArgument("pso_swarm_size", default_value="24"),
-        DeclareLaunchArgument("pso_max_iter", default_value="35"),
-        DeclareLaunchArgument("rviz", default_value="true"),
+    return [
         multi_spawn,
         map_server,
         map_lifecycle,
         *amcl_nodes,
-        fleet_node,
+        TimerAction(period=12.0, actions=[fleet_node]),
         rviz,
+    ]
+
+
+def generate_launch_description() -> LaunchDescription:
+    bemo_share = FindPackageShare("bemo_control")
+    return LaunchDescription([
+        DeclareLaunchArgument("use_sim_time", default_value="true"),
+        DeclareLaunchArgument("headless", default_value="false"),
+        DeclareLaunchArgument("render_engine", default_value="ogre", choices=["ogre", "ogre2"]),
+        DeclareLaunchArgument(
+            "scenario",
+            default_value="dynamic",
+            choices=["static", "dynamic", "high_traffic", "emergency", "emergency_reroute"],
+        ),
+        DeclareLaunchArgument("obstacle_autostart_delay_s", default_value="5.0"),
+        DeclareLaunchArgument(
+            "map",
+            default_value=PathJoinSubstitution([bemo_share, "maps", "hospital_map.yaml"]),
+            description="Absolute path to the saved hospital map YAML file",
+        ),
+        DeclareLaunchArgument("algorithm", default_value="astar", choices=["astar", "dijkstra", "astar8", "dijkstra8"]),
+        DeclareLaunchArgument("controller", default_value="pursuit", choices=["pursuit", "pid"]),
+        DeclareLaunchArgument("speed", default_value="0.35"),
+        DeclareLaunchArgument("allocator", default_value="pso", choices=["pso", "priority_distance"]),
+        DeclareLaunchArgument("pso_swarm_size", default_value="24"),
+        DeclareLaunchArgument("pso_max_iter", default_value="35"),
+        DeclareLaunchArgument("rviz", default_value="true"),
+        OpaqueFunction(function=_setup),
     ])
