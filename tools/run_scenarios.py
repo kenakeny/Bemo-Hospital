@@ -263,7 +263,9 @@ def run(scenario, algorithm, speed=0.30, t_max=1500.0, png_dir=None, controller=
                    static_contact_s=round(kinds.get('static', 0) * DT, 1),
                    person_front_s=round(kinds.get('person_front', 0) * DT, 1),
                    person_rear_s=round(kinds.get('person_rear', 0) * DT, 1), near_miss_s=round(near_steps * DT, 1),
-                   min_clearance_m=round(min_clear, 2), restricted_zone_s=round(zone_steps * DT, 1), wall_s=round(time.time() - t0, 1))
+                   min_clearance_m=round(min_clear, 2), guard_stops=mc.guard_stops,
+                   takeover_pct=round(100.0 * mc.fallback_ticks / max(1, mc.nav_ticks), 1),
+                   restricted_zone_s=round(zone_steps * DT, 1), wall_s=round(time.time() - t0, 1))
     if png_dir:
         save_png(png_dir, scenario, algorithm, grid, info, world, traj, mc)
     return summary, rows, mc.events

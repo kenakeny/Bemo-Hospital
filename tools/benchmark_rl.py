@@ -48,14 +48,16 @@ def main() -> None:
     lines = [
         "# Phase 3 RL Controller Comparison (A* Global + Local Controllers)",
         "",
-        "| Scenario | Controller | Completed | Sim Time (s) | Distance (m) | Collision (s) | Min Clearance (m) | Replans |",
-        "|---|---|---:|---:|---:|---:|---:|---:|",
+        "| Scenario | Controller | Completed | Sim Time (s) | Distance (m) | Collision (s) "
+        "| Min Clearance (m) | Replans | Pursuit takeover (%) |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for sc, ctl, s, col_s in rows:
         lines.append(
             f"| `{sc}` | `{ctl}` | {s['completed']}/{s['tasks']} | {s['sim_s']:.1f} | "
             f"{s['distance_m']:.1f} | {col_s:.2f} | "
-            f"{s.get('min_clearance_m', 0.0):.2f} | {s.get('replans', 0)} |"
+            f"{s.get('min_clearance_m', 0.0):.2f} | {s.get('replans', 0)} | "
+            f"{s.get('takeover_pct', 0.0):.1f} |"
         )
     RESULTS_MD.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Wrote {RESULTS_MD}")
