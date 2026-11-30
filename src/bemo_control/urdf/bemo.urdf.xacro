@@ -1,10 +1,19 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<robot name="bemo">
+<robot name="bemo" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Parameterized xacro arguments (defaults preserve Assignment 1 single-robot behavior) -->
+  <xacro:arg name="robot_name" default=""/>
+  <xacro:arg name="body_rgba" default="0.16 0.70 0.70 1"/>
+  <xacro:arg name="controller_config" default="$(find bemo_control)/config/bemo_controllers.yaml"/>
+
+  <xacro:property name="rn" value="$(arg robot_name)"/>
+  <xacro:property name="frame_prefix" value="${rn + '/' if rn != '' else ''}"/>
+  <xacro:property name="topic_prefix" value="${'/' + rn if rn != '' else ''}"/>
+
   <material name="hospital_white">
     <color rgba="0.97 0.98 0.99 1"/>
   </material>
   <material name="teal">
-    <color rgba="0.16 0.70 0.70 1"/>
+    <color rgba="$(arg body_rgba)"/>
   </material>
   <material name="edge">
     <color rgba="0.10 0.53 0.55 1"/>
@@ -638,8 +647,8 @@
   </joint>
   <gazebo reference="laser_link">
     <sensor name="bemo_lidar" type="gpu_lidar">
-      <gz_frame_id>laser_link</gz_frame_id>
-      <topic>scan</topic>
+      <gz_frame_id>${frame_prefix}laser_link</gz_frame_id>
+      <topic>${rn + '/scan' if rn != '' else 'scan'}</topic>
       <update_rate>5</update_rate>
       <always_on>true</always_on>
       <visualize>false</visualize>
@@ -679,15 +688,15 @@
   </joint>
   <gazebo reference="rear_laser_link">
     <sensor name="bemo_rear_lidar" type="gpu_lidar">
-      <gz_frame_id>rear_laser_link</gz_frame_id>
-      <topic>scan_rear</topic>
-      <update_rate>5</update_rate>
+      <gz_frame_id>${frame_prefix}rear_laser_link</gz_frame_id>
+      <topic>${rn + '/scan_rear' if rn != '' else 'scan_rear'}</topic>
+      <update_rate>4</update_rate>
       <always_on>true</always_on>
       <visualize>false</visualize>
       <lidar>
         <scan>
           <horizontal>
-            <samples>180</samples>
+            <samples>90</samples>
             <resolution>1</resolution>
             <min_angle>-2.356</min_angle>
             <max_angle>2.356</max_angle>
@@ -711,9 +720,14 @@
     <kp>1000000</kp>
     <kd>100</kd>
   </gazebo>
-<gazebo>
+  <gazebo>
     <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
-      <parameters>$(find bemo_control)/config/bemo_controllers.yaml</parameters>
+      <parameters>$(arg controller_config)</parameters>
+      <xacro:if value="${rn != ''}">
+        <ros>
+          <namespace>/${rn}</namespace>
+        </ros>
+      </xacro:if>
     </plugin>
   </gazebo>
   <gazebo reference="left_wheel">

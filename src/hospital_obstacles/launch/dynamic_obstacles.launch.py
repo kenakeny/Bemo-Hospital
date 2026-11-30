@@ -47,20 +47,28 @@ def launch_setup(context, *args, **kwargs):
                        "-name", p["name"],
                        "-x", f"{p['x']:.3f}", "-y", f"{p['y']:.3f}", "-z", f"{p['z']:.3f}"]))
 
-    # One ROS -> Gazebo velocity topic per person, written to a temporary config file.
-    fd, bridge_path = tempfile.mkstemp(prefix="hospital_obstacles_bridge_", suffix=".yaml")
-    with os.fdopen(fd, "w") as f:
-        f.write(bridge_yaml([a.name for a in agents]))
-    bridge = Node(package="ros_gz_bridge", executable="parameter_bridge", output="screen",
-                  parameters=[{"config_file": bridge_path, "use_sim_time": True}])
+    nodes = [*spawns]
+    if mode == "velocity":
+        # One ROS -> Gazebo velocity topic per person, written to a temporary config file.
+        fd, bridge_path = tempfile.mkstemp(prefix="hospital_obstacles_bridge_", suffix=".yaml")
+        with os.fdopen(fd, "w") as f:
+            f.write(bridge_yaml([a.name for a in agents]))
+        bridge = Node(
+            package="ros_gz_bridge",
+            executable="parameter_bridge",
+            name="obstacles_gz_bridge",
+            output="screen",
+            parameters=[{"config_file": bridge_path, "use_sim_time": True}],
+        )
+        nodes.insert(0, bridge)
 
     mover = Node(package="hospital_obstacles", executable="obstacle_mover", output="screen",
                  parameters=[{"config_file": cfg_file, "scenario": scenario, "fix_agent4": fix,
                               "autostart_delay_s": delay, "motion_mode": mode, "people_speed_scale": float(arg("people_speed")),
                               "world": arg("world"), "offset_x": offset[0], "offset_y": offset[1],
                               "use_sim_time": True}])
-    # the Twist bridge is only needed by velocity mode (and is harmless in pose mode)
-    return [bridge, *spawns, mover]
+    nodes.append(mover)
+    return nodes
 
 
 def generate_launch_description():

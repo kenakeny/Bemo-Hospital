@@ -1,0 +1,109 @@
+# Multi-robot ros2_control configuration for 3 BEMO hospital robots.
+# Each robot runs under its own /bemo_i namespace with isolated TF frames
+# (bemo_i/odom -> bemo_i/base_footprint) while preserving identical BEMO
+# differential-drive kinematics and limits from bemo_controllers.yaml.
+
+/bemo_1/controller_manager:
+  ros__parameters:
+    update_rate: 30
+    use_sim_time: true
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    diff_drive_controller:
+      type: diff_drive_controller/DiffDriveController
+
+/bemo_1/diff_drive_controller:
+  ros__parameters:
+    use_sim_time: true
+    left_wheel_names: ["left_wheel_joint"]
+    right_wheel_names: ["right_wheel_joint"]
+    wheel_separation: 0.530
+    wheel_radius: 0.110
+    publish_rate: 30.0
+    cmd_vel_timeout: 0.5
+    tf_frame_prefix_enable: false
+    odom_frame_id: bemo_1/odom
+    base_frame_id: bemo_1/base_footprint
+    enable_odom_tf: true
+    open_loop: false
+    linear.x.has_velocity_limits: true
+    linear.x.max_velocity: 1.10
+    linear.x.min_velocity: -0.30
+    linear.x.has_acceleration_limits: true
+    linear.x.max_acceleration: 1.00
+    angular.z.has_velocity_limits: true
+    angular.z.max_velocity: 1.80
+    angular.z.has_acceleration_limits: true
+    angular.z.max_acceleration: 2.50
+    pose_covariance_diagonal: [0.001, 0.001, 0.0, 0.0, 0.0, 0.01]
+    twist_covariance_diagonal: [0.001, 0.001, 0.0, 0.0, 0.0, 0.01]
+
+/bemo_2/controller_manager:
+  ros__parameters:
+    update_rate: 30
+    use_sim_time: true
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    diff_drive_controller:
+      type: diff_drive_controller/DiffDriveController
+
+/bemo_2/diff_drive_controller:
+  ros__parameters:
+    use_sim_time: true
+    left_wheel_names: ["left_wheel_joint"]
+    right_wheel_names: ["right_wheel_joint"]
+    wheel_separation: 0.530
+    wheel_radius: 0.110
+    publish_rate: 30.0
+    cmd_vel_timeout: 0.5
+    tf_frame_prefix_enable: false
+    odom_frame_id: bemo_2/odom
+    base_frame_id: bemo_2/base_footprint
+    enable_odom_tf: true
+    open_loop: false
+    linear.x.has_velocity_limits: true
+    linear.x.max_velocity: 1.10
+    linear.x.min_velocity: -0.30
+    linear.x.has_acceleration_limits: true
+    linear.x.max_acceleration: 1.00
+    angular.z.has_velocity_limits: true
+    angular.z.max_velocity: 1.80
+    angular.z.has_acceleration_limits: true
+    angular.z.max_acceleration: 2.50
+    pose_covariance_diagonal: [0.001, 0.001, 0.0, 0.0, 0.0, 0.01]
+    twist_covariance_diagonal: [0.001, 0.001, 0.0, 0.0, 0.0, 0.01]
+
+/bemo_3/controller_manager:
+  ros__parameters:
+    update_rate: 30
+    use_sim_time: true
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    diff_drive_controller:
+      type: diff_drive_controller/DiffDriveController
+
+/bemo_3/diff_drive_controller:
+  ros__parameters:
+    use_sim_time: true
+    left_wheel_names: ["left_wheel_joint"]
+    right_wheel_names: ["right_wheel_joint"]
+    wheel_separation: 0.530
+    wheel_radius: 0.110
+    publish_rate: 30.0
+    cmd_vel_timeout: 0.5
+    tf_frame_prefix_enable: false
+    odom_frame_id: bemo_3/odom
+    base_frame_id: bemo_3/base_footprint
+    enable_odom_tf: true
+    open_loop: false
+    linear.x.has_velocity_limits: true
+    linear.x.max_velocity: 1.10
+    linear.x.min_velocity: -0.30
+    linear.x.has_acceleration_limits: true
+    linear.x.max_acceleration: 1.00
+    angular.z.has_velocity_limits: true
+    angular.z.max_velocity: 1.80
+    angular.z.has_acceleration_limits: true
+    angular.z.max_acceleration: 2.50
+    pose_covariance_diagonal: [0.001, 0.001, 0.0, 0.0, 0.0, 0.01]
+    twist_covariance_diagonal: [0.001, 0.001, 0.0, 0.0, 0.0, 0.01]

@@ -122,7 +122,7 @@ def _prepared(grid, info, authorization, unknown_is_obstacle, clean_map,
 def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True,
                start_reach_m=1.0, goal_reach_m=1.5, authorization=0,
                smooth=True, algorithm=None, extra_blocked=None, clean_map=True,
-               exempt_zones=()):
+               exempt_zones=(), extra_penalty=None):
     """Prepare the map, find free start and goal cells, and run the chosen search.
 
     algorithm (None keeps the old behaviour: 8-direction A* when ``smooth`` else your astar.py)
@@ -148,12 +148,16 @@ def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True
     )
     obstacles = base_obstacles if extra_blocked is None else (base_obstacles | extra_blocked)
     rad_cells = int(math.ceil(radius_m / info.resolution))
-    if extra_blocked is None:                           # nothing live: the inflated map is reusable
-        blocked = inflated_cache.get(rad_cells)
-        if blocked is None:
-            blocked = inflated_cache[rad_cells] = fast_inflate(obstacles, rad_cells)
+    if extra_blocked is None:                           # nothing live: reuse inflated map and clearance penalty
+        cached = inflated_cache.get(rad_cells)
+        if cached is None:
+            blocked = fast_inflate(obstacles, rad_cells)
+            penalty = clearance_penalty(blocked, info.resolution, margin_m=0.45, weight=2.0)
+            cached = inflated_cache[rad_cells] = (blocked, penalty)
+        blocked, penalty = cached
     else:
         blocked = fast_inflate(obstacles, rad_cells)
+        penalty = clearance_penalty(blocked, info.resolution, margin_m=0.45, weight=2.0)
     height, width = blocked.shape
     explored = float(((grid >= 0) & (grid < 65)).sum()) * info.resolution ** 2
     facts = ("map %d x %d cells, lower-left corner (%.1f, %.1f), %.0f m2 of explored floor"
@@ -177,14 +181,10 @@ def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True
         cells[label] = free
         out[label + "_snap_m"] = math.hypot(free[0] - row, free[1] - col) * info.resolution
     started = time.perf_counter()
-    penalty = clearance_penalty(
-    blocked,
-    info.resolution,
-    margin_m=0.45,
-    weight=2.0
-)
     if penalty is None:
         raise RuntimeError("SciPy is required for wall-clearance penalties")
+    if extra_penalty is not None:
+        penalty = penalty + extra_penalty
 
     if algo in ("astar", "dijkstra"):
         path_cells, expanded = search(
@@ -224,9 +224,10 @@ class Navigator:
 
     def __init__(self, speed=0.20, lookahead=0.45, controller="pursuit",
                  tolerance=0.20, stop_distance=0.25, max_angular=0.8,
-                 blocked_limit_s=10.0, dt=0.05, slow_distance=0.0):
-        if controller not in ("pursuit", "pid"):
-            raise ValueError("controller must be 'pursuit' or 'pid'")
+                 blocked_limit_s=10.0, dt=0.05, slow_distance=0.0,
+                 rl_model_path=None):
+        if controller not in ("pursuit", "pid", "ddqn", "ppo"):
+            raise ValueError("controller must be 'pursuit', 'pid', 'ddqn', or 'ppo'")
         self.mode = controller
         self.speed = speed
         self.lookahead = lookahead
@@ -242,6 +243,9 @@ class Navigator:
         self.goal = None
         if controller == "pid":
             self.controller = make_heading_controller(speed=speed)
+        elif controller in ("ddqn", "ppo"):
+            from .rl_policy import RLPolicyController
+            self.controller = RLPolicyController(controller, speed=speed, model_path=rl_model_path)
         else:
             self.controller = make_pure_pursuit(lookahead=lookahead, speed=speed)
 
@@ -264,6 +268,8 @@ class Navigator:
             self.max_angular = float(max_angular)
         if self.mode == "pid":
             self.controller = make_heading_controller(speed=self.speed)
+        elif self.mode in ("ddqn", "ppo"):
+            self.controller.speed = self.speed
         else:
             self.controller = make_pure_pursuit(lookahead=self.lookahead, speed=self.speed)
 
@@ -273,16 +279,22 @@ class Navigator:
         self.index = 0
         self.blocked_for = 0.0
 
-    def step(self, pose, front_min=None):
+    def step(self, pose, front_min=None, scan=None, rear_scan=None, rear_ok=False):
         """One control cycle. Returns (v, w, status)."""
         if math.hypot(self.goal[0] - pose.x, self.goal[1] - pose.y) <= self.tolerance:
             return 0.0, 0.0, "arrived"
         if self.mode == "pursuit":
             v, w, self.index = self.controller(pose, self.path, self.index)
+            w = max(-self.max_angular, min(self.max_angular, w))
+        elif self.mode in ("ddqn", "ppo"):
+            target, self.index = find_lookahead(self.path, pose, self.lookahead, self.index)
+            v, w = self.controller(pose, target, scan, rear_scan=rear_scan, rear_ok=rear_ok)
+            w_lim = max(self.max_angular, 1.5)
+            w = max(-w_lim, min(w_lim, w))
         else:
             target, self.index = find_lookahead(self.path, pose, self.lookahead, self.index)
             v, w = self.controller(pose, target)
-        w = max(-self.max_angular, min(self.max_angular, w))
+            w = max(-self.max_angular, min(self.max_angular, w))
         if front_min is not None:
             # Something BEHIND the goal (the wall of the room we are driving to) must not stop us:
             # the laser sits 0.30 m ahead of the robot centre.
