@@ -271,7 +271,7 @@ class MissionController:
              tight_radius=0.40,
              on_event=None,
              max_scan_age_s=DEFAULT_MAX_SCAN_AGE_S,
-             rear_stop_distance=0.45):
+             rear_stop_distance=0.45, turn_gain=None):
         self.grid, self.info = grid, info
         self.algorithm, self.smooth, self.radius = algorithm, smooth, radius
         self.speed, self.lookahead, self.tolerance = speed, lookahead, tolerance
@@ -316,6 +316,8 @@ class MissionController:
         self.last_pose = None
         self.progress_pose, self.progress_t = None, 0.0
         self.extra_penalty = None
+        self.turn_gain = turn_gain
+        self.guard_stops = self.nav_ticks = self.fallback_ticks = 0
 
     # ------------------------------------------------------------------ bookkeeping
     def log(self, event, task=None, detail=""):
@@ -529,7 +531,8 @@ class MissionController:
                                  stop_distance=self.stop_distance,
                                  max_angular=self.max_angular,
                                  blocked_limit_s=self.blocked_limit_s, dt=self.dt,
-                                 slow_distance=self.slow_distance)
+                                 slow_distance=self.slow_distance,
+                                 turn_gain=self.turn_gain)
         self.nav.set_path(path)
         self.conflict_since = None
         self.no_route_since = None
@@ -703,6 +706,31 @@ class MissionController:
             return False
         return bool(self.layer.dist[rw, c] > ROBOT.footprint_radius + 0.07)
 
+    def wall_guard(self, pose, v, w, horizon_s=0.6):
+        """Drop the forward speed when the next arc would put BEMO's body on a mapped wall.
+        Turning stays allowed: the footprint is a circle, so rotating cannot hit anything."""
+        # shortcut: trusts pose estimate and saved map; add a side laser check if AMCL drifts
+        def clearance(x, y):
+            r = self.info.resolution
+            c = int(math.floor((x - self.info.origin_x) / r))
+            rw = int(math.floor((y - self.info.origin_y) / r))
+            h, wd = self.layer.shape
+            return float(self.layer.dist[rw, c]) if 0 <= rw < h and 0 <= c < wd else 0.0
+
+        if v == 0.0:
+            return v, w
+        x, y, th = pose.x, pose.y, pose.theta
+        now = clearance(x, y)
+        for _ in range(max(1, int(round(horizon_s / self.dt)))):
+            x += v * math.cos(th) * self.dt
+            y += v * math.sin(th) * self.dt
+            th += w * self.dt
+            d = clearance(x, y)
+            if d <= ROBOT.footprint_radius and d < now:
+                self.guard_stops += 1
+                return 0.0, w
+        return v, w
+
     def step(self, t, pose, scan=None, rear_scan=None, peer_xys=None):
         self.t, self.pose = t, pose
         if self.active is not None and self.last_pose is not None:
@@ -799,6 +827,8 @@ class MissionController:
             pose, self.front, scan=scan, rear_scan=rear_scan,
             rear_ok=self._rear_safe_to_reverse(pose, rear_ok),
         )
+        self.nav_ticks += 1
+        self.fallback_ticks += self.nav.in_fallback
         if status == "arrived":
             self._arrive()
             return 0.0, 0.0
@@ -829,4 +859,4 @@ class MissionController:
                          "no progress for 8 s (rear blocked or unavailable): replanning in place")
                 self._replan("no progress for 8 s with rear blocked or unavailable")
             return 0.0, 0.0
-        return v, w
+        return self.wall_guard(pose, v, w)

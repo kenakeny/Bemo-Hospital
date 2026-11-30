@@ -868,6 +868,8 @@ class SwarmFleet:
         self.t = 0.0
 
         for rid in self.robot_ids:
+            # faster turns cost a task and 3x the time in the 3-robot run with people: keep 1.5
+            kwargs.setdefault("turn_gain", 1.5)
             self.controllers[rid] = MissionController(
                 grid, info, on_event=lambda t, ev, tk, dt, r=rid: self._on_ctrl_event(t, ev, r, tk, dt), **kwargs
             )
@@ -1045,6 +1047,7 @@ class SwarmFleet:
             robot_id, pose, v_raw, w_raw, prio, res, self.reservations, self.beacons,
             t, dt=ctrl.dt, rear_clear=ctrl.rear, my_state=ctrl.state,
         )
+        v_out, w_out = ctrl.wall_guard(pose, v_out, w_out)   # peer steering is not wall-checked
         if action in ("yield_reservation", "yield_pull_aside", "hard_stop") and ctrl.progress_pose is not None:
             ctrl.progress_t += ctrl.dt
         if self.safety.consume_replan_request(robot_id) and ctrl.active is not None:

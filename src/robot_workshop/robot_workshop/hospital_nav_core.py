@@ -21,8 +21,7 @@ from .controllers import (cross_track_error, find_lookahead,
 from .grid_tools import (grid_to_world, inflate, to_binary_obstacle_map,
                          world_to_grid)
 from .motion import Pose
-from .path_tools import (clearance_penalty, resample, search8,
-                         shorten_path)
+from .path_tools import (clearance_penalty, line_is_free, resample, search8, shorten_path)
 from .restricted_zones import apply_restricted_zones
 
 # Department positions in the SLAM map frame, in metres. The SLAM map starts
@@ -52,8 +51,11 @@ def find_place(name):
     return None
 
 
-def nearest_free(blocked, cell, max_cells):
-    """Closest free cell to `cell` within max_cells steps, or None."""
+def nearest_free(blocked, cell, max_cells, walls=None):
+    """Closest free cell to `cell` within max_cells steps, or None.
+
+    With ``walls`` the search never steps into a mapped wall, so it cannot cross to the far side.
+    """
     height, width = blocked.shape
     seen = {cell}
     queue = deque([(cell, 0)])
@@ -65,6 +67,11 @@ def nearest_free(blocked, cell, max_cells):
             continue
         for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
             nb = (row + dr, col + dc)
+            if walls is not None:
+                if not (0 <= nb[0] < height and 0 <= nb[1] < width):
+                    continue
+                if walls[nb] and not walls[row, col]:
+                    continue                # may leave a wall (bad pose estimate), never enter one
             if nb not in seen:
                 seen.add(nb)
                 queue.append((nb, steps + 1))
@@ -164,6 +171,7 @@ def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True
              % (width, height, info.origin_x, info.origin_y, explored))
     out = {"ok": False, "blocked": blocked, "message": "", "algorithm": algo,
            "expanded": 0, "plan_ms": 0.0}
+    walls = grid >= 65
     cells = {}
     for label, (x, y), reach in (("start", start_xy, start_reach_m),
                                  ("goal", goal_xy, goal_reach_m)):
@@ -171,7 +179,8 @@ def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True
         if not (0 <= row < height and 0 <= col < width):
             out["message"] = "the %s (%.2f, %.2f) is outside the map (%s)" % (label, x, y, facts)
             return out
-        free = nearest_free(blocked, (row, col), int(reach / info.resolution))
+        free = nearest_free(blocked, (row, col), int(reach / info.resolution),
+                            walls)
         if free is None:
             out["message"] = (
                 "the %s (%.2f, %.2f) has no free cell within %.1f m (%s). Explore that "
@@ -212,6 +221,12 @@ def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True
         # shortcuts must also keep 0.15 m more room than the planning radius
         safe = fast_inflate(obstacles, int(math.ceil((radius_m + 0.15) / info.resolution)))
         path_cells = shorten_path(blocked, path_cells, safe)
+    # fail safe: no segment, including robot -> first point, may cross a mapped wall
+    here = world_to_grid(start_xy[0], start_xy[1], info)
+    legs = ([] if walls[here] else [here]) + list(path_cells)
+    if not all(line_is_free(walls, a, b) for a, b in zip(legs, legs[1:])):
+        out["message"] = "route rejected: it crosses a mapped wall"
+        return out
     path_xy = np.array([grid_to_world(r, c, info) for r, c in path_cells])
     out["path_xy"] = resample(path_xy, 0.05) if smooth else path_xy
     out["ok"] = True
@@ -220,12 +235,16 @@ def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True
 
 
 class Navigator:
+    TURN_GAIN = 0.5          # pursuit slow-down in turns; 1.5 cost 21 % sim time, same clearance
+    RL_STALL_S, RL_FALLBACK_S = 4.0, 3.0   # RL without path progress -> pure pursuit takes over
     """Follows a route with one of your two controllers."""
 
     def __init__(self, speed=0.20, lookahead=0.45, controller="pursuit",
                  tolerance=0.20, stop_distance=0.25, max_angular=0.8,
                  blocked_limit_s=10.0, dt=0.05, slow_distance=0.0,
-                 rl_model_path=None):
+                 rl_model_path=None, turn_gain=None):
+        if turn_gain is not None:
+            self.TURN_GAIN = turn_gain
         if controller not in ("pursuit", "pid", "ddqn", "ppo"):
             raise ValueError("controller must be 'pursuit', 'pid', 'ddqn', or 'ppo'")
         self.mode = controller
@@ -241,13 +260,16 @@ class Navigator:
         self.index = 0
         self.path = None
         self.goal = None
+        self.in_fallback = False
+        self.fallback_for = 0.0
         if controller == "pid":
             self.controller = make_heading_controller(speed=speed)
         elif controller in ("ddqn", "ppo"):
             from .rl_policy import RLPolicyController
             self.controller = RLPolicyController(controller, speed=speed, model_path=rl_model_path)
         else:
-            self.controller = make_pure_pursuit(lookahead=lookahead, speed=speed)
+            self.controller = make_pure_pursuit(lookahead=lookahead, speed=speed,
+                                                turn_gain=self.TURN_GAIN)
 
     def set_speed(self, speed, stop_distance=None, slow_distance=None, lookahead=None, max_angular=None):
         """Change the cruising speed while driving (used by the control panel).
@@ -271,13 +293,15 @@ class Navigator:
         elif self.mode in ("ddqn", "ppo"):
             self.controller.speed = self.speed
         else:
-            self.controller = make_pure_pursuit(lookahead=self.lookahead, speed=self.speed)
+            self.controller = make_pure_pursuit(lookahead=self.lookahead, speed=self.speed,
+                                                turn_gain=self.TURN_GAIN)
 
     def set_path(self, path_xy):
         self.path = path_xy
         self.goal = path_xy[-1]
         self.index = 0
         self.blocked_for = 0.0
+        self.best_index, self.stall_for = 0, 0.0
 
     def step(self, pose, front_min=None, scan=None, rear_scan=None, rear_ok=False):
         """One control cycle. Returns (v, w, status)."""
@@ -288,8 +312,21 @@ class Navigator:
             w = max(-self.max_angular, min(self.max_angular, w))
         elif self.mode in ("ddqn", "ppo"):
             target, self.index = find_lookahead(self.path, pose, self.lookahead, self.index)
-            v, w = self.controller(pose, target, scan, rear_scan=rear_scan, rear_ok=rear_ok)
-            w_lim = max(self.max_angular, 1.5)
+            if self.index > self.best_index:
+                self.best_index, self.stall_for = self.index, 0.0
+            else:
+                self.stall_for += self.dt
+            if self.stall_for >= self.RL_STALL_S:
+                self.fallback_for, self.stall_for = self.RL_FALLBACK_S, 0.0
+            self.in_fallback = self.fallback_for > 0.0
+            if self.in_fallback:
+                self.fallback_for -= self.dt
+                pursuit = make_pure_pursuit(self.lookahead, self.speed, turn_gain=self.TURN_GAIN)
+                v, w, self.index = pursuit(pose, self.path, self.index)
+                w_lim = self.max_angular
+            else:
+                v, w = self.controller(pose, target, scan, rear_scan=rear_scan, rear_ok=rear_ok)
+                w_lim = max(self.max_angular, 1.5)
             w = max(-w_lim, min(w_lim, w))
         else:
             target, self.index = find_lookahead(self.path, pose, self.lookahead, self.index)

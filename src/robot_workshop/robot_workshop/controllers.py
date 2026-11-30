@@ -164,7 +164,8 @@ def find_lookahead(path: np.ndarray, pose: Pose, lookahead: float,
 
 
 def make_pure_pursuit(lookahead: float = 0.45, speed: float = 0.35,
-                      regulate: bool = True, min_speed: float = 0.08):
+                      regulate: bool = True, min_speed: float = 0.08,
+                      turn_gain: float = 1.5):
     """Steer along the arc that reaches a point ahead on the path.
 
     With the lookahead point expressed in the robot's frame at (x, y), and L the
@@ -202,7 +203,7 @@ def make_pure_pursuit(lookahead: float = 0.45, speed: float = 0.35,
         curvature = 2.0 * y / (x * x + y * y)               # TODO 10: the Pure Pursuit arc
         v = speed
         if regulate:                                        # TODO 11: slow down in tight turns
-            v = max(min_speed, speed / (1.0 + 1.5 * abs(curvature)))
+            v = max(min_speed, speed / (1.0 + turn_gain * abs(curvature)))
         w = v * curvature
         return v, w, index
 
