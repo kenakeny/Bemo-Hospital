@@ -95,8 +95,8 @@ class TestAgentModel(unittest.TestCase):
 
     def test_scenarios_and_unknown(self):
         self.assertEqual(build_agents(self.cfg, "static"), [])
-        self.assertEqual([a.id for a in build_agents(self.cfg, "dynamic")], list(range(1, 14)))
-        self.assertEqual(len(build_agents(self.cfg, "high_traffic")), 4)
+        self.assertEqual([a.id for a in build_agents(self.cfg, "dynamic")], [1, 2, 3])
+        self.assertEqual(len(build_agents(self.cfg, "high_traffic")), 13)
         with self.assertRaises(ValueError):
             build_agents(self.cfg, "nope")
 
@@ -111,7 +111,7 @@ class TestAgentModel(unittest.TestCase):
         agents = build_agents(self.cfg, "dynamic")
         p0 = spawn_plan(agents)
         p1 = spawn_plan(agents, offset=(-20.0, -12.0))
-        self.assertEqual([p["name"] for p in p0], ["staff_1", "patient_2", "visitor_3", "staff_4", "staff_5", "visitor_6", "patient_7", "staff_8", "visitor_9", "staff_10", "patient_11", "staff_12", "visitor_13"])
+        self.assertEqual([p["name"] for p in p0], ["staff_1", "patient_2", "visitor_3"])
         for a, b in zip(p0, p1):
             self.assertAlmostEqual(b["x"], a["x"] - 20.0)
             self.assertAlmostEqual(b["y"], a["y"] - 12.0)

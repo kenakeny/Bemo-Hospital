@@ -31,7 +31,7 @@ The project combines **SLAM-based mapping**, **occupancy-grid path planning**, *
 | **Mapping** | SLAM Toolbox, saved 5 cm occupancy grid |
 | **Localization** | AMCL with a saved map |
 | **Global planning** | Custom **A*** and **Dijkstra**, with four- and eight-directional options |
-| **Local control** | **Pure Pursuit** and **PID** controllers |
+| **Local control** | **Pure Pursuit**, **PID**, and trained **Double DQN** / **PPO** RL policies |
 | **Obstacle handling** | Live LiDAR detections, waiting, replanning, and recovery behaviour |
 | **Deliveries** | Priority queue, emergency preemption, and task resumption |
 | **Restricted access** | Authorization levels for ICU and Operating Theatre |
@@ -67,7 +67,6 @@ student_ws/
 │   ├── panel/index.html      # Browser UI
 │   ├── offline_nav_check.py  # Route-planning benchmark
 │   └── run_scenarios.py      # Offline scenario tests
-└── RUNBOOK.md                # Detailed operational instructions
 ```
 
 ## 🚀 Getting Started
@@ -149,8 +148,6 @@ ros2 launch robot_workshop hospital_mapping.launch.py \
   obstacle_scenario:=static metrics_dir:=$PWD/slam_results
 ```
 
-Refer to [`RUNBOOK.md`](RUNBOOK.md) for the mapping and map-saving workflow.
-
 ## 🚑 Delivery Management
 
 Tasks are sent as JSON to `/delivery_tasks`, for example:
@@ -174,7 +171,6 @@ Higher priority numbers represent more urgent deliveries. A priority-5 emergency
 |---|---|
 | **Static** | Baseline navigation without moving people |
 | **Dynamic** | Detect and react to scripted moving people |
-| **High traffic** | Evaluate navigation with more frequent obstructions |
 | **Emergency** | Evaluate urgent delivery scheduling and authorization |
 | **Emergency reroute** | Control-panel demonstration of interruption while driving |
 
@@ -199,15 +195,13 @@ Quick checks without Gazebo:
 
 ```bash
 python3 tools/offline_nav_check.py
-python3 tools/run_scenarios.py --algorithm astar
-python3 tools/run_scenarios.py --algorithm dijkstra
+python3 tools/run_scenarios.py
 ```
 
 ### Logs
 
 | Location | Contents |
 |---|---|
-| `task_history.md` | Delivery status and event history |
 | `task_metrics.csv` | Per-task performance metrics |
 | `~/.ros/log/` | ROS 2 launch and node output |
 | `slam_results/` | Mapping evaluation files |
@@ -218,7 +212,7 @@ python3 tools/run_scenarios.py --algorithm dijkstra
 - Human agents follow scripted routes and may walk into a stationary BEMO rather than yielding.
 - A planned collision-free route does not guarantee collision-free execution, especially near doorways.
 - Full Gazebo runs may differ because of localization, control timing, and physics, even when the search algorithm is deterministic.
-- Doesn't use RL, isa next phase.
+- Reinforcement learning local controllers (**Double DQN** and **PPO**) are available via `controller:=ddqn|ppo`, trained offline against moving staff with `tools/train_rl.py`.
 
 ## 🛠️ Troubleshooting
 
@@ -232,5 +226,3 @@ python3 tools/run_scenarios.py --algorithm dijkstra
 ## 📝 Project Notes
 
 This repository is a **university robotics coursework project**. The human pickup/drop-off operation is simulated in software; BEMO does not physically manipulate medical supplies. The local development copy may include recent changes not present in the original v15 archive, especially wall-clearance penalties and CSV logging fixes.
-
-For more detailed setup and operation, see [`RUNBOOK.md`](RUNBOOK.md).

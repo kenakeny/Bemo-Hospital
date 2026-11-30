@@ -390,6 +390,7 @@ class MissionController:
             interrupted = self.active
             self._m(interrupted)["preemptions"] += 1
             self._m(interrupted)["status"] = "PREEMPTED"
+            self._m(interrupted)["t_paused"] = self.t
             self.queue.push(interrupted)
             self.log("PREEMPTED", interrupted,
                      "interrupted by %s (priority %d)" % (task.task_id, task.priority))
@@ -408,6 +409,8 @@ class MissionController:
         m["status"] = "ACTIVE"
         if m["t_start"] is None:
             m["t_start"] = round(self.t, 2)
+        elif m.get("t_paused") is not None:
+            m["t_start"] = round(m["t_start"] + max(0.0, self.t - m.pop("t_paused")), 2)
         self.nav, self.state = None, "idle"
         self.next_plan_t = self.t
         self.no_route_since = None

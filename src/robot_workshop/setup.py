@@ -16,9 +16,9 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='ros',
-    maintainer_email='ros@todo.todo',
-    description='TODO: Package description',
+    maintainer='BEMO Group 7',
+    maintainer_email='bemo-group7@bue.edu.eg',
+    description='Autonomous BEMO hospital delivery stack: planning, control, RL (DDQN/PPO), and multi-robot swarm coordination.',
     license='Apache-2.0',
     extras_require={
         'test': [
@@ -26,8 +26,7 @@ setup(
         ],
     },
     entry_points={
-        'console_scripts': ['drive_distance = robot_workshop.drive_distance:main',
-            'hospital_nav = robot_workshop.hospital_nav:main',
+        'console_scripts': [
             'delivery_manager = robot_workshop.delivery_manager:main',
             'submit_task = robot_workshop.submit_task:main',
             'slam_metrics = robot_workshop.slam_metrics:main',

@@ -29,18 +29,19 @@ from robot_workshop.hospital_nav_core import PLACES  # noqa: E402
 from robot_workshop.restricted_zones import RESTRICTED_ZONES, has_access, zone_for_place  # noqa: E402
 from robot_workshop.swarm_core import ALLOCATORS, DEFAULT_ROBOT_IDS  # noqa: E402
 
-PANEL_SCENARIOS = ("static", "dynamic", "high_traffic", "emergency_reroute")
+PANEL_SCENARIOS = ("static", "dynamic", "emergency_reroute")
 ALGORITHMS = ("dijkstra", "astar")
 CONTROLLERS = ("pursuit", "pid", "ddqn", "ppo")
 AUTH_LEVELS = (0, 1, 2, 3)
 SPEED_MIN, SPEED_MAX = 0.05, 1.00
+MAX_POST_BYTES = 65536
 
 LEFTOVER_MARKERS = (
-    "gz sim", "gz-sim", "gz_sim", "ruby", "ros_gz_bridge", "parameter_bridge",
-    "fleet_node", "delivery_manager", "hospital_nav", "obstacle_mover",
+    "gz sim", "gz-sim", "gz_sim", "ros_gz_bridge", "parameter_bridge",
+    "fleet_node", "delivery_manager", "obstacle_mover",
     "multi_delivery.launch", "multi_spawn.launch", "robot_state_publisher",
-    "controller_manager", "spawner", "amcl", "map_server", "lifecycle_manager",
-    "ros_gz_sim", "rviz2",
+    "controller_manager", "spawner", "lifecycle_manager",
+    "ros_gz_sim",
 )
 
 
@@ -88,9 +89,7 @@ def kill_leftovers() -> int:
             continue
         if "multi_control_panel.py" in cmd or not cmd.strip():
             continue
-        if any(m in cmd for m in LEFTOVER_MARKERS) and (
-            "ros" in cmd or "gz" in cmd or "ruby" in cmd or "rviz" in cmd
-        ):
+        if any(m in cmd for m in LEFTOVER_MARKERS) and ("ros" in cmd or "gz" in cmd):
             victims.append(int(name))
 
     for sig in (signal.SIGINT, signal.SIGKILL):
@@ -614,7 +613,6 @@ const sel = {
 const CAP = {
   static: 'No moving people — pure 3-robot parallelism and doorway coordination.',
   dynamic: 'Three people walking in corridors & Reception (clear of west docks).',
-  high_traffic: 'Heavy hospital traffic across corridors and rooms.',
   emergency_reroute: 'Same traffic as Dynamic. Trigger the emergency yourself when ready.',
 };
 const BOT_META = {
@@ -701,7 +699,7 @@ async function poll(){
 async function init(){
   meta = await (await fetch('/api/meta')).json();
   if (meta.error){ $('#err').style.display = 'block'; $('#err').textContent = meta.error; }
-  seg($('#sc'), meta.scenarios, 'scenario', {static:'Static', dynamic:'Dynamic', high_traffic:'Traffic', emergency_reroute:'Emergency'});
+  seg($('#sc'), meta.scenarios, 'scenario', {static:'Static', dynamic:'Dynamic', emergency_reroute:'Emergency'});
   seg($('#alg'), meta.algorithms, 'algorithm', {dijkstra:'Dijkstra', astar:'A*'});
   seg($('#ctl'), meta.controllers, 'controller', {pursuit:'Pure Pursuit', pid:'PID', ddqn:'DDQN', ppo:'PPO'});
   seg($('#alc'), meta.allocators, 'allocator', {pso:'Discrete PSO', priority_distance:'Priority + Dist'});
@@ -796,12 +794,27 @@ def make_handler(backend: MultiRosBackend):
                 self._send(404, {"error": "not found"})
 
         def do_POST(self):
-            length = int(self.headers.get("Content-Length", "0") or 0)
+            ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if ctype != "application/json":
+                self._send(415, {"ok": False, "error": "Content-Type must be application/json"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0") or 0)
+            except ValueError:
+                self._send(400, {"ok": False, "error": "invalid Content-Length"})
+                return
+            if length < 0:
+                self._send(400, {"ok": False, "error": "invalid Content-Length"})
+                return
+            if length > MAX_POST_BYTES:
+                self._send(413, {"ok": False, "error": "request body too large"})
+                return
             raw = self.rfile.read(length) if length > 0 else b"{}"
             try:
                 body = json.loads(raw.decode("utf-8")) if raw else {}
             except ValueError:
-                body = {}
+                self._send(400, {"ok": False, "error": "invalid JSON body"})
+                return
             action = self.path.rsplit("/", 1)[-1]
             if action == "start":
                 out = backend.start_stack(body)

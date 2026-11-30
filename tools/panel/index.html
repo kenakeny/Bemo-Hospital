@@ -143,7 +143,7 @@ a{color:var(--accent)}
 
 <script>
 const $ = s => document.querySelector(s);
-const api = (a, body) => fetch('/api/' + a, {method:'POST', body: JSON.stringify(body || {})}).then(r => r.json());
+const api = (a, body) => fetch('/api/' + a, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})}).then(r => r.json());
 const store = { get(k, d){ try { const v = localStorage.getItem('bemo.' + k); return v === null ? d : JSON.parse(v); } catch(e){ return d; } },
                 set(k, v){ try { localStorage.setItem('bemo.' + k, JSON.stringify(v)); } catch(e){} } };
 let meta, running = false, speedTouched = 0, dest = 'Ward', lastHtml = {};

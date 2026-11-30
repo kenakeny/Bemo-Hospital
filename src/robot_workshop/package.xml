@@ -3,8 +3,8 @@
 <package format="3">
   <name>robot_workshop</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
-  <maintainer email="ros@todo.todo">ros</maintainer>
+  <description>Autonomous BEMO hospital delivery stack: planning, control, RL (DDQN/PPO), and multi-robot swarm coordination.</description>
+  <maintainer email="bemo-group7@bue.edu.eg">BEMO Group 7</maintainer>
   <license>Apache-2.0</license>
 
   <depend>rclpy</depend>
@@ -13,6 +13,7 @@
   <depend>nav_msgs</depend>
   <depend>sensor_msgs</depend>
   <depend>tf2_ros</depend>
+  <depend>visualization_msgs</depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>bemo_control</exec_depend>
@@ -22,6 +23,7 @@
   <exec_depend>nav2_amcl</exec_depend>
   <exec_depend>nav2_lifecycle_manager</exec_depend>
   <exec_depend>rviz2</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
 
   <test_depend>ament_copyright</test_depend>

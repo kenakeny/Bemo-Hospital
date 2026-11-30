@@ -1,7 +1,7 @@
 """One command: simulator + saved map + delivery manager + the tasks of a test scenario.
 
     ros2 launch robot_workshop delivery_scenario.launch.py scenario:=static|dynamic|high_traffic|emergency \
-        algorithm:=astar|dijkstra|astar8 controller:=pursuit|pid
+        algorithm:=astar|dijkstra|astar8 controller:=pursuit|pid|ddqn|ppo
 
 "emergency" = people walking + two stretchers blocking the corridor + an urgent ICU task that
 preempts the routine ones + one task that must be refused (no authorization for the OT).
@@ -106,7 +106,7 @@ def generate_launch_description():
                               choices=["static", "dynamic", "high_traffic", "emergency", "emergency_reroute"]),
         DeclareLaunchArgument("algorithm", default_value="dijkstra",
                               choices=["astar", "dijkstra", "astar8", "dijkstra8"]),
-        DeclareLaunchArgument("controller", default_value="pursuit", choices=["pursuit", "pid"]),
+        DeclareLaunchArgument("controller", default_value="pursuit", choices=["pursuit", "pid", "ddqn", "ppo"]),
         DeclareLaunchArgument("headless", default_value="false"),
         DeclareLaunchArgument("start_delay_s", default_value="10.0"),
         DeclareLaunchArgument("emergency_at_s", default_value="-1.0",

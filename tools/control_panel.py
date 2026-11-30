@@ -81,10 +81,11 @@ def choose_authorization(body, *places):
 # The launched stack runs in its own session, so closing the terminal or the panel without pressing
 # Stop leaves Gazebo and the delivery manager running.  The next launch would then talk to the OLD
 # manager (same /delivery_tasks topic): old queue, old orders, "task id already exists".
-LEFTOVER_MARKERS = ("gz sim", "gz-sim", "gz_sim", "ruby", "ros_gz_bridge", "parameter_bridge", "delivery_manager",
-                    "hospital_nav", "obstacle_mover", "scenario_runner", "delivery_scenario.launch",
-                    "robot_state_publisher", "controller_manager", "spawner", "amcl", "map_server",
+LEFTOVER_MARKERS = ("gz sim", "gz-sim", "gz_sim", "ros_gz_bridge", "parameter_bridge", "delivery_manager",
+                    "obstacle_mover", "scenario_runner", "delivery_scenario.launch",
+                    "robot_state_publisher", "controller_manager", "spawner",
                     "lifecycle_manager", "ros_gz_sim")
+MAX_POST_BYTES = 65536
 
 
 def kill_leftovers():
@@ -109,7 +110,7 @@ def kill_leftovers():
             continue
         if "control_panel.py" in cmd or not cmd.strip():
             continue
-        if any(m in cmd for m in LEFTOVER_MARKERS) and ("ros" in cmd or "gz" in cmd or "ruby" in cmd):
+        if any(m in cmd for m in LEFTOVER_MARKERS) and ("ros" in cmd or "gz" in cmd):
             victims.append(int(name))
     for sig in (signal.SIGINT, signal.SIGKILL):
         for v in victims:
@@ -305,7 +306,21 @@ def make_handler(panel):
                 self._send(404, {"error": "not found"})
 
         def do_POST(self):
-            n = int(self.headers.get("Content-Length", 0) or 0)
+            ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if ctype != "application/json":
+                self._send(415, {"ok": False, "error": "Content-Type must be application/json"})
+                return
+            try:
+                n = int(self.headers.get("Content-Length", 0) or 0)
+            except ValueError:
+                self._send(400, {"ok": False, "error": "invalid Content-Length"})
+                return
+            if n < 0:
+                self._send(400, {"ok": False, "error": "invalid Content-Length"})
+                return
+            if n > MAX_POST_BYTES:
+                self._send(413, {"ok": False, "error": "request body too large"})
+                return
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
                 self._send(200, panel.handle(self.path.rsplit("/", 1)[-1], body))

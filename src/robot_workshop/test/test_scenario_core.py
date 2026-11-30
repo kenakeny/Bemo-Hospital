@@ -117,6 +117,22 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(mc.active.task_id, "high")
         self.assertEqual([t.task_id for t in mc.queue.snapshot()], ["low"])
 
+    def test_resumed_task_excludes_paused_time_from_timeout(self):
+        grid, info = room_map()
+        mc = MissionController(grid, info, task_timeout_s=10.0)
+        mc.submit(dict(id="low", destination="Pharmacy", priority=1), 0.0)
+        mc.step(0.0, Pose(0, 0, 0), None)
+        mc.submit(dict(id="high", destination="Ward", priority=5), 2.0)
+        mc.step(2.0, Pose(0, 0, 0), None)
+        self.assertEqual(mc.active.task_id, "high")
+        # Simulate the high-priority task finishing 25 s later (> 10 s timeout)
+        mc.active = None
+        mc.state = "idle"
+        mc.step(27.0, Pose(0, 0, 0), None)
+        self.assertEqual(mc.active.task_id, "low")
+        self.assertNotIn("low", mc.failed)
+        self.assertAlmostEqual(mc.metrics["low"]["t_start"], 25.0, places=2)
+
 
 def _clear_scan(stamp=0.0, front_range=float("inf"), n=180):
     angles = np.linspace(-2.0, 2.0, n)

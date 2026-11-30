@@ -896,10 +896,6 @@ class SwarmFleet:
             ctrl.set_speed(self.speed)
         self._emit(self.t, "SPEED", "fleet", f"fleet speed set to {self.speed:.2f} m/s")
 
-    def set_allocator(self, allocator: str) -> None:
-        self.scheduler = make_scheduler(allocator, nominal_speed=self.speed)
-        self._emit(self.t, "ALLOCATOR", "fleet", f"allocator set to {self.scheduler.name}")
-
     def _robot_schedule_states(self) -> dict[str, dict[str, Any]]:
         states = {}
         for rid, ctrl in self.controllers.items():
@@ -933,6 +929,7 @@ class SwarmFleet:
         if interrupted.task_id in best_ctrl.metrics:
             best_ctrl.metrics[interrupted.task_id]["preemptions"] += 1
             best_ctrl.metrics[interrupted.task_id]["status"] = "PREEMPTED"
+            best_ctrl.metrics[interrupted.task_id]["t_paused"] = t
         best_ctrl.active, best_ctrl.nav, best_ctrl.state = None, None, "idle"
         self.pending_tasks.append(interrupted)
         self.preemptions += 1
