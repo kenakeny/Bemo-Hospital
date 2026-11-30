@@ -22,16 +22,16 @@ MAX_WP_DIST = 2.0
 MAX_ANGULAR = 1.5
 MIN_REV_SPEED = -0.25
 
-# Discrete action menu for Double DQN: (v_mode, w_rad_s)
-# v_mode >= 0 scales cruising speed; v_mode < 0 commands safe reverse (MIN_REV_SPEED).
+# Discrete action menu for Double DQN: (v_frac, w_rad_s)
+# Includes in-place left/right pivots (5, 6) for 90-deg doorways and 180-deg room U-turns.
 DDQN_ACTIONS = (
     (1.00, 0.00),   # 0: forward straight
-    (0.85, 0.65),   # 1: gentle left
-    (0.85, -0.65),  # 2: gentle right
-    (0.40, 1.30),   # 3: sharp left
-    (0.40, -1.30),  # 4: sharp right
-    (0.00, 0.00),   # 5: yield / hold
-    (-1.00, 0.00),  # 6: safe reverse
+    (0.85, 0.50),   # 1: gentle left
+    (0.85, -0.50),  # 2: gentle right
+    (0.35, 1.30),   # 3: sharp left
+    (0.35, -1.30),  # 4: sharp right
+    (0.00, 1.20),   # 5: pivot left in place
+    (0.00, -1.20),  # 6: pivot right in place
 )
 NUM_DDQN_ACTIONS = len(DDQN_ACTIONS)
 

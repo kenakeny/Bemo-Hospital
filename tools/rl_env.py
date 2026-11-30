@@ -164,7 +164,13 @@ class HospitalRLEnv:
         p0 = self.path[start_idx]
         p1 = self.path[min(start_idx + 3, len(self.path) - 1)]
         base_yaw = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
-        yaw = base_yaw + float(self.rng.uniform(-0.5, 0.5))
+        # Full [-pi, pi] yaw randomization on 50% of resets (matches Lab 8 FastNavEnv) so agents learn 180-deg room U-turns
+        if self.rng.random() < 0.5:
+            yaw = float(self.rng.uniform(-math.pi, math.pi))
+        else:
+            yaw = base_yaw + float(self.rng.uniform(-0.5, 0.5))
+        # Lab 8/10 domain randomization: vary LiDAR noise std in [0.005, 0.04] m per episode
+        self.lidar_noise_std = float(self.rng.uniform(0.005, 0.04))
         self.pose = Pose(float(p0[0]), float(p0[1]), yaw)
         self.t = float(self.rng.uniform(0.0, 120.0))
 
@@ -205,22 +211,24 @@ class HospitalRLEnv:
 
         goal = self.path[-1]
         goal_dist = math.hypot(goal[0] - self.pose.x, goal[1] - self.pose.y)
-        reached = goal_dist <= 0.30
+        reached = goal_dist <= 0.18
 
-        reward = 2.5 * progress - 0.02 - 0.04 * abs(w)
-        if min_clear < 0.65:
-            reward -= 2.0 * (0.65 - min_clear)
+        # Lab 8 dense_progress-aligned reward: stronger goal/collision signal (+60/-60),
+        # gentler angular penalty so 180-deg U-turns aren't penalized, and doorway-friendly proximity (< 0.48 m).
+        reward = 3.0 * progress - 0.01 - 0.005 * abs(w)
+        if min_clear < 0.48:
+            reward -= 0.40 * (0.48 - min_clear)
         if rs.in_forbidden_zone(self.pose, authorization=1):
             reward -= 10.0
 
         done = False
         outcome = "running"
         if collided:
-            reward -= 25.0
+            reward -= 60.0
             done = True
             outcome = "collision"
         elif reached:
-            reward += 20.0
+            reward += 60.0
             done = True
             outcome = "success"
         elif self.step_count >= self.max_steps:

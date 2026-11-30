@@ -245,8 +245,8 @@ def train_ppo(total_steps_budget: int, speed: float, seed: int, device: torch.de
     opt = torch.optim.Adam(net.parameters(), lr=3e-4)
 
     rollout_len = 2048
-    epochs = 6
-    minibatch = 128
+    epochs = 10
+    minibatch = 256
     gamma = 0.99
     lam = 0.95
     clip_eps = 0.20
@@ -344,7 +344,7 @@ def train_ppo(total_steps_budget: int, speed: float, seed: int, device: torch.de
                 surr2 = torch.clamp(ratio, 1.0 - clip_eps, 1.0 + clip_eps) * adv_all[mb]
                 actor_loss = -torch.min(surr1, surr2).mean()
                 critic_loss = F.mse_loss(net.critic(s_all[mb]), ret_all[mb])
-                loss = actor_loss + 0.5 * critic_loss - 0.01 * ent
+                loss = actor_loss + 0.5 * critic_loss - 0.005 * ent
                 opt.zero_grad()
                 loss.backward()
                 nn.utils.clip_grad_norm_(net.parameters(), 0.5)
@@ -438,6 +438,16 @@ def plot_curves(ddqn_rows: list[dict] | None, ppo_rows: list[dict] | None) -> Pa
     return out_path
 
 
+def _read_csv(path: Path) -> list[dict] | None:
+    if not path.is_file():
+        return None
+    with open(path, newline="") as f:
+        rows = []
+        for r in csv.DictReader(f):
+            rows.append({k: float(v) for k, v in r.items()})
+    return rows or None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Train BEMO Double DQN and PPO controllers.")
     ap.add_argument("--algo", choices=("ddqn", "ppo", "both"), default="both")
@@ -454,8 +464,16 @@ def main() -> None:
         device = torch.device(args.device)
     print(f"Training on device: {device}", flush=True)
 
-    ddqn_rows = train_ddqn(args.ddqn_episodes, args.speed, args.seed, device) if args.algo in ("ddqn", "both") else None
-    ppo_rows = train_ppo(args.ppo_steps, args.speed, args.seed, device) if args.algo in ("ppo", "both") else None
+    ddqn_rows = (
+        train_ddqn(args.ddqn_episodes, args.speed, args.seed, device)
+        if args.algo in ("ddqn", "both")
+        else _read_csv(RESULTS_DIR / "rl_ddqn_log.csv")
+    )
+    ppo_rows = (
+        train_ppo(args.ppo_steps, args.speed, args.seed, device)
+        if args.algo in ("ppo", "both")
+        else _read_csv(RESULTS_DIR / "rl_ppo_log.csv")
+    )
     plot_path = plot_curves(ddqn_rows, ppo_rows)
     print(f"Saved training curves to {plot_path}", flush=True)
 

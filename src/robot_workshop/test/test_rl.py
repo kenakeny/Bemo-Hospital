@@ -53,10 +53,10 @@ def test_observation_shape_and_bounds():
 
 
 def test_action_mappings_respect_rear_gate():
-    v_ok, w_ok = ddqn_action_to_vw(6, speed=0.4, rear_ok=True)
-    v_blk, w_blk = ddqn_action_to_vw(6, speed=0.4, rear_ok=False)
-    assert v_ok < 0.0 and w_ok == 0.0
-    assert v_blk == 0.0 and w_blk == 0.0
+    v_pl, w_pl = ddqn_action_to_vw(5, speed=0.4, rear_ok=True)
+    v_pr, w_pr = ddqn_action_to_vw(6, speed=0.4, rear_ok=False)
+    assert v_pl == 0.0 and w_pl > 0.0
+    assert v_pr == 0.0 and w_pr < 0.0
 
     pv_ok, pw_ok = ppo_action_to_vw(np.array([-5.0, 0.5]), speed=0.4, rear_ok=True)
     pv_blk, _ = ppo_action_to_vw(np.array([-5.0, 0.5]), speed=0.4, rear_ok=False)
