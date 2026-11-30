@@ -31,7 +31,7 @@ from robot_workshop.swarm_core import ALLOCATORS, DEFAULT_ROBOT_IDS  # noqa: E40
 
 PANEL_SCENARIOS = ("static", "dynamic", "high_traffic", "emergency_reroute")
 ALGORITHMS = ("dijkstra", "astar")
-CONTROLLERS = ("pursuit", "pid")
+CONTROLLERS = ("pursuit", "pid", "ddqn", "ppo")
 AUTH_LEVELS = (0, 1, 2, 3)
 SPEED_MIN, SPEED_MAX = 0.05, 1.00
 
@@ -540,7 +540,7 @@ a{color:var(--accent)}
     <div class="cap" id="scCap" style="margin-top:6px"></div>
     <div class="row"><span class="lbl">Algorithm</span><div class="seg" id="alg"></div></div>
     <div class="row"><span class="lbl">Controller</span><div class="seg" id="ctl"></div></div>
-    <div class="cap">Presets: <a href="#" data-p="dijkstra,pursuit">Dijkstra + Pure Pursuit</a> · <a href="#" data-p="astar,pid">A* + PID</a></div>
+    <div class="cap">Presets: <a href="#" data-p="dijkstra,pursuit">Dijkstra + Pure Pursuit</a> · <a href="#" data-p="astar,pid">A* + PID</a> · <a href="#" data-p="astar,ddqn">A* + DDQN</a> · <a href="#" data-p="astar,ppo">A* + PPO</a></div>
     <div class="row"><span class="lbl">Allocator</span><div class="seg" id="alc"></div></div>
     <div class="row"><span class="lbl">RViz2 GUI</span><div class="seg" id="rv"><button data-v="true">Show RViz2</button><button data-v="false">No RViz2</button></div></div>
     <div class="row"><button class="primary wide" id="start">Launch Gazebo Fleet</button></div>
@@ -703,7 +703,7 @@ async function init(){
   if (meta.error){ $('#err').style.display = 'block'; $('#err').textContent = meta.error; }
   seg($('#sc'), meta.scenarios, 'scenario', {static:'Static', dynamic:'Dynamic', high_traffic:'Traffic', emergency_reroute:'Emergency'});
   seg($('#alg'), meta.algorithms, 'algorithm', {dijkstra:'Dijkstra', astar:'A*'});
-  seg($('#ctl'), meta.controllers, 'controller', {pursuit:'Pure Pursuit', pid:'PID'});
+  seg($('#ctl'), meta.controllers, 'controller', {pursuit:'Pure Pursuit', pid:'PID', ddqn:'DDQN', ppo:'PPO'});
   seg($('#alc'), meta.allocators, 'allocator', {pso:'Discrete PSO', priority_distance:'Priority + Dist'});
   document.querySelectorAll('#rv button').forEach(b => b.onclick = () => { sel.rviz = b.dataset.v; store.set('rviz', sel.rviz); paint(); });
 

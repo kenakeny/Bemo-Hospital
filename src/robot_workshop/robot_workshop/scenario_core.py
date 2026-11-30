@@ -795,7 +795,10 @@ class MissionController:
         elif conflict is None:
             self.conflict_since = None
 
-        v, w, status = self.nav.step(pose, self.front)
+        v, w, status = self.nav.step(
+            pose, self.front, scan=scan, rear_scan=rear_scan,
+            rear_ok=self._rear_safe_to_reverse(pose, rear_ok),
+        )
         if status == "arrived":
             self._arrive()
             return 0.0, 0.0

@@ -3,6 +3,6 @@ project(bemo_control)
 
 find_package(ament_cmake REQUIRED)
 
-install(DIRECTORY urdf config launch worlds maps rviz DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY urdf config launch worlds maps rviz models DESTINATION share/${PROJECT_NAME})
 
 ament_package()
