@@ -90,7 +90,7 @@ a{color:var(--accent)}
     <div class="cap" id="layCap"></div>
     <div class="row"><span class="lbl">Algorithm</span><div class="seg" id="alg"></div></div>
     <div class="row"><span class="lbl">Controller</span><div class="seg" id="ctl"></div></div>
-    <div class="cap">Presets: <a href="#" data-p="dijkstra,pursuit">Dijkstra + Pure Pursuit</a> · <a href="#" data-p="astar,pid">A* + PID</a></div>
+    <div class="cap">Presets: <a href="#" data-p="dijkstra,pursuit">Dijkstra + Pure Pursuit</a> · <a href="#" data-p="astar,pid">A* + PID</a> · <a href="#" data-p="astar,ddqn">A* + DDQN</a> · <a href="#" data-p="astar,ppo">A* + PPO</a></div>
     <div class="row"><button class="primary wide" id="start">Launch Gazebo</button></div>
     <div class="row" style="margin-top:0"><button class="wide" id="stop">Stop</button></div>
   </section>
@@ -203,7 +203,7 @@ async function init(){
   if (meta.error){ $('#err').style.display = 'block'; $('#err').textContent = meta.error; }
   seg($('#sc'), meta.scenarios, 'scenario', {static:'Static', dynamic:'Dynamic', emergency_reroute:'Emergency'});
   seg($('#alg'), meta.algorithms, 'algorithm', {dijkstra:'Dijkstra', astar:'A*'});
-  seg($('#ctl'), meta.controllers, 'controller', {pursuit:'Pure Pursuit', pid:'PID'});
+  seg($('#ctl'), meta.controllers, 'controller', {pursuit:'Pure Pursuit', pid:'PID', ddqn:'DDQN', ppo:'PPO'});
   const names = Object.keys(meta.places).filter(n => n !== 'Dock');
   $('#dest').innerHTML = names.map(n => `<button class="chip ${meta.restricted[n] ? 'lock' : ''}" data-v="${n}">${nice(n)}</button>`).join('');
   document.querySelectorAll('#dest .chip').forEach(b => b.onclick = () => { dest = b.dataset.v; paint(); });

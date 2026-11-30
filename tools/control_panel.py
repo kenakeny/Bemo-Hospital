@@ -11,8 +11,8 @@ control that you place next to the Gazebo window.  It can
 
   * start / stop Gazebo with a scenario   static | dynamic | emergency  (+ N random fixed obstacles)
   * choose the algorithm               dijkstra | astar
-  * choose the controller              pursuit  | pid
-    (the two project combinations: Dijkstra + Pure Pursuit and A* + PID)
+  * choose the controller              pursuit | pid | ddqn | ppo
+    (Pure Pursuit, PID, Double DQN, or PPO)
   * change BEMO's speed while it drives
   * ORDERS: "go to X" (from wherever BEMO is now; an optional pickup stop first).  BEMO does
     NOTHING that you did not order: no task is started automatically.
@@ -52,7 +52,7 @@ from robot_workshop.scenarios import SCENARIO_TASKS                     # noqa: 
 
 PANEL_SCENARIOS = ("static", "dynamic", "emergency_reroute")
 ALGORITHMS = ("dijkstra", "astar")
-CONTROLLERS = ("pursuit", "pid")
+CONTROLLERS = ("pursuit", "pid", "ddqn", "ppo")
 AUTH_LEVELS = (0, 1, 2, 3)     # 1 ordinary, 2 +ICU, 3 +Operating Theatre, 0 = unrestricted override
 SPEED_MIN, SPEED_MAX = 0.05, 1.00
 MAX_OBSTACLES = 12

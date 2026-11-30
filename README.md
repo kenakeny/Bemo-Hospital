@@ -8,7 +8,7 @@
 
 *A simulated hospital robot that maps its environment, navigates between departments, avoids obstacles, and prioritizes urgent deliveries.*
 
-[Features](#-features) · [Getting Started](#-getting-started) · [Control Panel](#-web-control-panel) · [Scenarios](#-scenarios) · [Evaluation](#-testing--evaluation)
+[Features](#-features) · [Getting Started](#-getting-started) · [Control Panels](#-web-control-panels) · [Scenarios](#-scenarios) · [Evaluation](#-testing--evaluation)
 
 </div>
 
@@ -35,6 +35,7 @@ The project combines **SLAM-based mapping**, **occupancy-grid path planning**, *
 | **Obstacle handling** | Live LiDAR detections, waiting, replanning, and recovery behaviour |
 | **Deliveries** | Priority queue, emergency preemption, and task resumption |
 | **Restricted access** | Authorization levels for ICU and Operating Theatre |
+| **Multi-robot swarm** | 3× BEMO fleet with **Discrete PSO** allocation, `/fleet/*` comms, doorway reservations, and prioritized path-penalty planning |
 | **Evaluation** | Offline benchmarks, Gazebo scenarios, event history, and CSV metrics |
 
 ## 🧱 Architecture
@@ -59,14 +60,17 @@ flowchart TD
 ```text
 student_ws/
 ├── src/
-│   ├── bemo_control/          # Robot URDF/Xacro, Gazebo world, saved maps
-│   ├── robot_workshop/        # Planning, controllers, delivery manager, scenarios
+│   ├── bemo_control/          # Robot URDF/Xacro, Gazebo world, saved maps, RL models (.npz/.pt)
+│   ├── robot_workshop/        # Planning, controllers, RL policy, delivery & fleet nodes
 │   └── hospital_obstacles/    # Simulated people and movement configurations
 ├── tools/
-│   ├── control_panel.py      # Browser control panel backend
-│   ├── panel/index.html      # Browser UI
-│   ├── offline_nav_check.py  # Route-planning benchmark
-│   └── run_scenarios.py      # Offline scenario tests
+│   ├── control_panel.py       # Single-robot browser control panel (:8765)
+│   ├── multi_control_panel.py # 3-robot fleet browser control panel (:8766)
+│   ├── panel/index.html       # Single-robot browser UI
+│   ├── train_rl.py            # Offline PyTorch trainer for Double DQN & PPO
+│   ├── benchmark_rl.py        # 4-way controller benchmark (Pursuit vs PID vs DDQN vs PPO)
+│   ├── offline_nav_check.py   # Route-planning benchmark
+│   └── run_scenarios.py       # Offline scenario tests
 ```
 
 ## 🚀 Getting Started
@@ -108,31 +112,39 @@ ros2 launch robot_workshop delivery_scenario.launch.py \
   scenario:=static algorithm:=astar controller:=pursuit auto_tasks:=true
 ```
 
-Change the algorithm to `dijkstra`, the controller to `pid`, or the scenario to `dynamic` or `emergency` as needed.
+Change the algorithm to `dijkstra`, the controller to `pid`, `ddqn`, or `ppo`, or the scenario to `dynamic` or `emergency` as needed.
 
-## 🖥️ Web Control Panel
+#### Multi-Robot Fleet (3× BEMO)
 
-The easiest way to operate BEMO is through the local control panel.
+```bash
+ros2 launch robot_workshop multi_delivery.launch.py \
+  scenario:=dynamic algorithm:=astar controller:=ppo allocator:=pso
+```
+
+Spawns three namespaced BEMOs (`bemo_1` Teal, `bemo_2` Orange, `bemo_3` Purple) with shared `/map`, per-robot `amcl`, and `fleet_node` coordinating Discrete PSO task allocation, prioritized path penalties, doorway reservations, and peer safety guards.
+
+## 🖥️ Web Control Panels
+
+The easiest way to operate BEMO is through the local control panel (single robot on **http://localhost:8765**, or 3-robot fleet on **http://localhost:8766**):
 
 ```bash
 source /opt/ros/jazzy/setup.bash
 source ~/arc_ws/install/setup.bash
 cd /mnt/c/Users/user/ros/student_ws
 source install/local_setup.bash
-python3 tools/control_panel.py
+python3 tools/control_panel.py         # Single BEMO (:8765)
+python3 tools/multi_control_panel.py   # 3× BEMO Swarm Fleet (:8766)
 ```
 
-Open **http://localhost:8765** in your browser.
+Both panels let you select the scenario, planner (`Dijkstra` / `A*`), controller (`Pure Pursuit` / `PID` / `DDQN` / `PPO`), allocator (`Discrete PSO` / `Priority + Dist` on the fleet panel), live speed, and submit deliveries or emergency preemptions.
 
-The panel lets you select the scenario, planner, controller, speed, number and seed of random static obstacles, and submit deliveries. It also displays the active task, task queue, metrics, and recent events.
-
-> **Important:** The panel launches Gazebo with `auto_tasks:=false`. Click **Demonstrate Scenario** or submit your own order to start the robot moving. Use a fixed obstacle seed when comparing planners.
+> **Important:** Both panels launch Gazebo without scripted tasks (`auto_tasks:=false`). Click **Demonstrate Scenario** / presets or submit your own order to start moving. Use a fixed obstacle seed on the single-robot panel when comparing planners.
 
 ## 🧭 Navigation
 
 BEMO builds an occupancy grid using **SLAM Toolbox** and can later navigate using a saved map and **AMCL**. The planner inflates occupied cells to account for robot clearance and restricts access to protected departments.
 
-Both **A*** and **Dijkstra** use the same map and traversability constraints. A* uses a heuristic to guide search; Dijkstra searches by accumulated cost alone. Optional wall-proximity penalties can encourage paths with more clearance from doorframes. The path is then followed using **Pure Pursuit** or **PID**.
+Both **A*** and **Dijkstra** use the same map and traversability constraints. A* uses a heuristic to guide search; Dijkstra searches by accumulated cost alone. Optional wall-proximity penalties can encourage paths with more clearance from doorframes. The path is then followed using **Pure Pursuit**, **PID**, or trained **Double DQN** / **PPO** RL policies.
 
 The saved map is stored at:
 
