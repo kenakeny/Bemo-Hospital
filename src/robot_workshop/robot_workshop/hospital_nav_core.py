@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import os
 import time
 from collections import deque
 from pathlib import Path
@@ -316,7 +317,7 @@ class Navigator:
                 self.best_index, self.stall_for = self.index, 0.0
             else:
                 self.stall_for += self.dt
-            if self.stall_for >= self.RL_STALL_S:
+            if self.stall_for >= self.RL_STALL_S and os.environ.get("BEMO_RL_SHIELD", "1") != "0":
                 self.fallback_for, self.stall_for = self.RL_FALLBACK_S, 0.0
             self.in_fallback = self.fallback_for > 0.0
             if self.in_fallback:

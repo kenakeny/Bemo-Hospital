@@ -1,0 +1,31 @@
+variant,shield,scenario,completed,sim_s,dist_m,col_s,takeover_pct
+1. Lab7 DDQN (8-act),OFF,static,2/3,1012.5,85.0,0.0,0.0
+1. Lab7 DDQN (8-act),OFF,dynamic,2/3,1038.7,96.8,0.0,0.0
+1. Lab7 DDQN (8-act),OFF,high_traffic,4/4,663.7,109.7,4.1,0.0
+1b. Lab7 DDQN + Shield,ON,static,2/3,1011.9,85.1,0.0,0.8
+1b. Lab7 DDQN + Shield,ON,dynamic,3/3,195.8,50.5,0.0,3.4
+1b. Lab7 DDQN + Shield,ON,high_traffic,4/4,407.4,81.1,0.0,12.1
+2. Safety DDQN (8-act),OFF,static,2/3,1002.1,83.0,0.0,0.0
+2. Safety DDQN (8-act),OFF,dynamic,3/3,188.0,48.9,0.0,0.0
+2. Safety DDQN (8-act),OFF,high_traffic,4/4,659.6,97.4,0.0,0.0
+3. Hybrid Shielded DDQN,ON,static,3/3,184.5,47.9,0.0,1.8
+3. Hybrid Shielded DDQN,ON,dynamic,3/3,190.0,49.0,0.0,1.7
+3. Hybrid Shielded DDQN,ON,high_traffic,4/4,538.4,95.6,3.8,11.6
+Baseline DDQN Raw,OFF,static,2/3,985.3,71.1,0.0,0.0
+Baseline DDQN Raw,OFF,dynamic,2/3,986.0,71.0,0.0,0.0
+Baseline DDQN Raw,OFF,high_traffic,4/4,493.7,100.4,0.0,0.0
+Baseline DDQN + Shield,ON,static,3/3,175.5,48.2,0.0,1.9
+Baseline DDQN + Shield,ON,dynamic,3/3,180.7,49.6,0.0,1.8
+Baseline DDQN + Shield,ON,high_traffic,4/4,350.4,81.7,0.0,9.8
+PPO Optuna v2 Raw,OFF,static,3/3,151.1,47.2,0.0,0.0
+PPO Optuna v2 Raw,OFF,dynamic,3/3,176.6,51.6,0.0,0.0
+PPO Optuna v2 Raw,OFF,high_traffic,4/4,307.2,76.4,0.0,0.0
+PPO Optuna v2 + Shield,ON,static,3/3,151.1,47.2,0.0,0.0
+PPO Optuna v2 + Shield,ON,dynamic,3/3,178.2,51.8,0.0,1.9
+PPO Optuna v2 + Shield,ON,high_traffic,4/4,309.6,78.8,0.0,5.5
+PPO v3 Fixed Raw,OFF,static,3/3,154.2,47.3,0.0,0.0
+PPO v3 Fixed Raw,OFF,dynamic,3/3,175.5,49.9,0.0,0.0
+PPO v3 Fixed Raw,OFF,high_traffic,4/4,423.7,100.7,0.0,0.0
+PPO v3 Fixed + Shield,ON,static,3/3,154.2,47.3,0.0,0.0
+PPO v3 Fixed + Shield,ON,dynamic,3/3,175.5,49.9,0.0,1.9
+PPO v3 Fixed + Shield,ON,high_traffic,4/4,311.5,80.3,0.0,6.2

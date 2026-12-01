@@ -19,7 +19,7 @@ for p in (str(ROOT / "src" / "robot_workshop"), str(ROOT / "src" / "hospital_obs
 
 import run_scenarios as rs  # noqa: E402
 
-SCENARIOS = ("static", "dynamic", "high_traffic")
+SCENARIOS = ("static", "dynamic", "emergency")
 CONTROLLERS = ("pursuit", "pid", "ddqn", "ppo")
 RESULTS_MD = ROOT / "results" / "RL_COMPARISON.md"
 

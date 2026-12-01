@@ -23,7 +23,8 @@ MAX_ANGULAR = 1.5
 MIN_REV_SPEED = -0.25
 
 # Discrete action menu for Double DQN: (v_frac, w_rad_s)
-# Includes in-place left/right pivots (5, 6) for 90-deg doorways and 180-deg room U-turns.
+# Indices 0..6 are preserved for backwards compatibility with 7-action baseline models;
+# index 7 adds rear-LiDAR-gated safe reverse (-0.25 m/s) to match PPO and Lab 7.
 DDQN_ACTIONS = (
     (1.00, 0.00),   # 0: forward straight
     (0.85, 0.50),   # 1: gentle left
@@ -32,6 +33,7 @@ DDQN_ACTIONS = (
     (0.35, -1.30),  # 4: sharp right
     (0.00, 1.20),   # 5: pivot left in place
     (0.00, -1.20),  # 6: pivot right in place
+    (-1.00, 0.00),  # 7: safe reverse (gated by rear_ok -> MIN_REV_SPEED)
 )
 NUM_DDQN_ACTIONS = len(DDQN_ACTIONS)
 

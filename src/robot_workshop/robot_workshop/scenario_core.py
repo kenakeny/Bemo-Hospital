@@ -21,6 +21,7 @@ One control cycle is ``MissionController.step(t, pose, scan) -> (v, w)``:
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -862,4 +863,6 @@ class MissionController:
                          "no progress for 8 s (rear blocked or unavailable): replanning in place")
                 self._replan("no progress for 8 s with rear blocked or unavailable")
             return 0.0, 0.0
+        if os.environ.get("BEMO_RL_SHIELD", "1") == "0":
+            return v, w
         return self.wall_guard(pose, v, w)

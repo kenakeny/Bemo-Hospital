@@ -166,9 +166,9 @@ def train_ddqn(episodes: int, speed: float, seed: int, device: torch.device) -> 
                     q = online(torch.from_numpy(obs).unsqueeze(0).to(device))
                     action = int(q.argmax(dim=1).item())
 
-            v, w = ddqn_action_to_vw(action, speed, rear_ok=True)
+            v, w = ddqn_action_to_vw(action, speed, rear_ok=env.last_rear_ok)
             next_obs, rew, done, info = env.step(v, w)
-            buf.push(obs, action, rew, next_obs, done)
+            buf.push(obs, action, rew, next_obs, info["terminated"])
             obs = next_obs
             ep_ret += rew
             ep_len += 1
@@ -265,7 +265,9 @@ def train_ppo(total_steps_budget: int, speed: float, seed: int, device: torch.de
     lp_buf = np.zeros(rollout_len, dtype=np.float32)
     r_buf = np.zeros(rollout_len, dtype=np.float32)
     d_buf = np.zeros(rollout_len, dtype=np.float32)
+    t_buf = np.zeros(rollout_len, dtype=np.float32)
     v_buf = np.zeros(rollout_len, dtype=np.float32)
+    tv_buf = np.zeros(rollout_len, dtype=np.float32)
 
     n_updates = max(1, math.ceil(total_steps_budget / rollout_len))
     for upd in range(1, n_updates + 1):
@@ -277,7 +279,7 @@ def train_ppo(total_steps_budget: int, speed: float, seed: int, device: torch.de
                 lp = dist.log_prob(act).sum(dim=-1)
                 val = net.critic(s_t)
             act_np = act.squeeze(0).cpu().numpy()
-            v_cmd, w_cmd = ppo_action_to_vw(act_np, speed, rear_ok=True)
+            v_cmd, w_cmd = ppo_action_to_vw(act_np, speed, rear_ok=env.last_rear_ok)
             next_obs, rew, done, info = env.step(v_cmd, w_cmd)
 
             s_buf[i] = obs
@@ -285,7 +287,13 @@ def train_ppo(total_steps_budget: int, speed: float, seed: int, device: torch.de
             lp_buf[i] = float(lp.item())
             r_buf[i] = rew
             d_buf[i] = 1.0 if done else 0.0
+            t_buf[i] = 1.0 if info["terminated"] else 0.0
             v_buf[i] = float(val.item())
+            if info["truncated"]:
+                with torch.no_grad():
+                    tv_buf[i] = float(net.critic(torch.from_numpy(next_obs).unsqueeze(0).to(device)).item())
+            else:
+                tv_buf[i] = 0.0
 
             ep_ret += rew
             ep_len += 1
@@ -318,9 +326,12 @@ def train_ppo(total_steps_budget: int, speed: float, seed: int, device: torch.de
         gae = 0.0
         for i in reversed(range(rollout_len)):
             next_v = last_val if i == rollout_len - 1 else v_buf[i + 1]
-            mask = 1.0 - d_buf[i]
-            delta = r_buf[i] + gamma * next_v * mask - v_buf[i]
-            gae = delta + gamma * lam * mask * gae
+            if d_buf[i] > 0.5 and t_buf[i] < 0.5:
+                next_v = tv_buf[i]
+            boot_mask = 1.0 - t_buf[i]
+            trace_mask = 1.0 - d_buf[i]
+            delta = r_buf[i] + gamma * next_v * boot_mask - v_buf[i]
+            gae = delta + gamma * lam * trace_mask * gae
             adv[i] = gae
         ret = adv + v_buf
         adv = (adv - adv.mean()) / (adv.std() + 1e-8)

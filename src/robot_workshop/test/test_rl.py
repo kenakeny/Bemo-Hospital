@@ -58,10 +58,37 @@ def test_action_mappings_respect_rear_gate():
     assert v_pl == 0.0 and w_pl > 0.0
     assert v_pr == 0.0 and w_pr < 0.0
 
+    # Action 7 is safe reverse, gated by rear_ok
+    v_rev_ok, w_rev_ok = ddqn_action_to_vw(7, speed=0.4, rear_ok=True)
+    v_rev_blk, w_rev_blk = ddqn_action_to_vw(7, speed=0.4, rear_ok=False)
+    assert v_rev_ok < 0.0 and w_rev_ok == 0.0
+    assert v_rev_blk == 0.0 and w_rev_blk == 0.0
+
     pv_ok, pw_ok = ppo_action_to_vw(np.array([-5.0, 0.5]), speed=0.4, rear_ok=True)
     pv_blk, _ = ppo_action_to_vw(np.array([-5.0, 0.5]), speed=0.4, rear_ok=False)
     assert pv_ok < 0.0 and -1.5 <= pw_ok <= 1.5
     assert pv_blk == 0.0
+
+
+def test_ddqn_7action_baseline_backwards_compat(tmp_path):
+    weights = tmp_path / "legacy_7act.npz"
+    _save_dummy_npz(weights, out_dim=7)
+    ctl = RLPolicyController("ddqn", speed=0.35, model_path=str(weights))
+    v, w = ctl(Pose(0.0, 0.0, 0.0), (1.0, 0.0), _dummy_scan(2.0), _dummy_scan(2.0), rear_ok=True)
+    assert np.isfinite(v) and np.isfinite(w)
+
+
+def test_rl_env_timeout_is_truncated_not_terminated():
+    from rl_env import HospitalRLEnv
+
+    env = HospitalRLEnv(max_steps=3, seed=7)
+    env.reset(scenario_mode="static")
+    for _ in range(3):
+        _, _, done, info = env.step(0.0, 0.0)
+    assert done is True
+    assert info["outcome"] == "timeout"
+    assert info["truncated"] is True
+    assert info["terminated"] is False
 
 
 @pytest.mark.parametrize("algo,out_dim", [("ddqn", NUM_DDQN_ACTIONS), ("ppo", 2)])

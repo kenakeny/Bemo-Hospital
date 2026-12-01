@@ -47,12 +47,14 @@ class HospitalRLEnv:
         max_steps: int = 450,
         lidar_noise_std: float = 0.015,
         seed: int = 42,
+        proximity_penalty: bool = True,
     ):
         self.speed = float(speed)
         self.dt = float(dt)
         self.lookahead = float(lookahead)
         self.max_steps = int(max_steps)
         self.lidar_noise_std = float(lidar_noise_std)
+        self.proximity_penalty = bool(proximity_penalty)
         self.rng = np.random.default_rng(seed)
         self.obs_dim = OBS_DIM
 
@@ -62,9 +64,9 @@ class HospitalRLEnv:
             "dynamic": rs.World("dynamic"),
             "high_traffic": rs.World("high_traffic"),
         }
-        # Pre-compute fast ray arrays (36 front rays = 3/sector, 6 rear rays = 3/sector)
-        self._front_rays = np.linspace(-FRONT_FOV, FRONT_FOV, 36, dtype=np.float32)
-        self._rear_rays = np.linspace(-REAR_FOV, REAR_FOV, 6, dtype=np.float32)
+        # Pre-compute ray arrays (180 front rays = 15/sector matching run_scenarios.py, 12 rear rays)
+        self._front_rays = np.linspace(-FRONT_FOV, FRONT_FOV, 180, dtype=np.float32)
+        self._rear_rays = np.linspace(-REAR_FOV, REAR_FOV, 12, dtype=np.float32)
         self._samples = np.arange(0.14, MAX_LIDAR_RANGE + 0.06, 0.06, dtype=np.float32)
 
         # Pre-plan all room-to-room A* routes once (eliminates planning overhead during RL training)
@@ -102,6 +104,7 @@ class HospitalRLEnv:
         self.step_count = 0
         self.prev_v = 0.0
         self.prev_rem_dist = 0.0
+        self.last_rear_ok = True
 
     def _fast_scan(self, t: float, pose: Pose, rays: np.ndarray, sensor_x: float, sensor_yaw: float) -> Scan:
         lx = pose.x + sensor_x * math.cos(pose.theta)
@@ -139,7 +142,8 @@ class HospitalRLEnv:
         scan = self._fast_scan(self.t, self.pose, self._front_rays, LASER_X, 0.0)
         rear_scan = self._fast_scan(self.t, self.pose, self._rear_rays, REAR_LASER_X, math.pi)
         rear_min = float(np.min(rear_scan.ranges)) if len(rear_scan.ranges) else float("inf")
-        rear_ok = rear_min > 0.45
+        rear_ok = rear_min > 0.50
+        self.last_rear_ok = rear_ok
         obs = build_observation(
             self.pose,
             target,
@@ -216,28 +220,32 @@ class HospitalRLEnv:
         # Lab 8 dense_progress-aligned reward: stronger goal/collision signal (+60/-60),
         # gentler angular penalty so 180-deg U-turns aren't penalized, and doorway-friendly proximity (< 0.48 m).
         reward = 3.0 * progress - 0.01 - 0.005 * abs(w)
-        if min_clear < 0.48:
+        if self.proximity_penalty and min_clear < 0.48:
             reward -= 0.40 * (0.48 - min_clear)
         if rs.in_forbidden_zone(self.pose, authorization=1):
             reward -= 10.0
 
-        done = False
+        terminated = False
+        truncated = False
         outcome = "running"
         if collided:
             reward -= 60.0
-            done = True
+            terminated = True
             outcome = "collision"
         elif reached:
             reward += 60.0
-            done = True
+            terminated = True
             outcome = "success"
         elif self.step_count >= self.max_steps:
-            done = True
+            truncated = True
             outcome = "timeout"
 
+        done = terminated or truncated
         obs, rear_ok = self._observe()
         info = {
             "outcome": outcome,
+            "terminated": terminated,
+            "truncated": truncated,
             "clearance": min_clear,
             "goal_dist": goal_dist,
             "rear_ok": rear_ok,
