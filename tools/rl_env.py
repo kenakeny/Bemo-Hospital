@@ -48,6 +48,7 @@ class HospitalRLEnv:
         lidar_noise_std: float = 0.015,
         seed: int = 42,
         proximity_penalty: bool = True,
+        front_sectors: int = 12,
     ):
         self.speed = float(speed)
         self.dt = float(dt)
@@ -55,8 +56,9 @@ class HospitalRLEnv:
         self.max_steps = int(max_steps)
         self.lidar_noise_std = float(lidar_noise_std)
         self.proximity_penalty = bool(proximity_penalty)
+        self.front_sectors = int(front_sectors)
         self.rng = np.random.default_rng(seed)
-        self.obs_dim = OBS_DIM
+        self.obs_dim = self.front_sectors + 6
 
         self.grid, self.info = rs.read_map(rs.MAP_YAML)
         self.worlds = {
@@ -153,6 +155,7 @@ class HospitalRLEnv:
             max_speed=self.speed,
             rng=self.rng,
             noise_std=self.lidar_noise_std,
+            front_sectors=self.front_sectors,
         )
         return obs, rear_ok
 

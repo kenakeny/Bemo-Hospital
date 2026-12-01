@@ -102,20 +102,24 @@ def build_observation(
     max_speed: float = 0.35,
     rng: np.random.Generator | None = None,
     noise_std: float = 0.0,
+    front_sectors: int = FRONT_SECTORS,
 ) -> np.ndarray:
-    """Build the shared 18-float state vector for DDQN and PPO."""
-    obs = np.empty(OBS_DIM, dtype=np.float32)
-    obs[0:12] = sector_mins(scan, FRONT_SECTORS, FRONT_FOV, MAX_LIDAR_RANGE, rng=rng, noise_std=noise_std)
-    obs[12:14] = sector_mins(rear_scan, REAR_SECTORS, REAR_FOV, MAX_LIDAR_RANGE, rng=rng, noise_std=noise_std)
+    """Build the shared state vector (front_sectors + 2 rear + 4 goal/speed) for DDQN and PPO."""
+    n_f = int(front_sectors)
+    obs = np.empty(n_f + REAR_SECTORS + 4, dtype=np.float32)
+    obs[0:n_f] = sector_mins(scan, n_f, FRONT_FOV, MAX_LIDAR_RANGE, rng=rng, noise_std=noise_std)
+    obs[n_f : n_f + REAR_SECTORS] = sector_mins(
+        rear_scan, REAR_SECTORS, REAR_FOV, MAX_LIDAR_RANGE, rng=rng, noise_std=noise_std
+    )
     dx = float(target_xy[0]) - float(pose.x)
     dy = float(target_xy[1]) - float(pose.y)
     dist = math.hypot(dx, dy)
     err = math.atan2(dy, dx) - float(pose.theta)
     err = math.atan2(math.sin(err), math.cos(err))
-    obs[14] = min(dist, MAX_WP_DIST) / MAX_WP_DIST
-    obs[15] = math.sin(err)
-    obs[16] = math.cos(err)
-    obs[17] = max(-1.0, min(1.0, float(prev_v) / max(float(max_speed), 0.1)))
+    obs[n_f + REAR_SECTORS] = min(dist, MAX_WP_DIST) / MAX_WP_DIST
+    obs[n_f + REAR_SECTORS + 1] = math.sin(err)
+    obs[n_f + REAR_SECTORS + 2] = math.cos(err)
+    obs[n_f + REAR_SECTORS + 3] = max(-1.0, min(1.0, float(prev_v) / max(float(max_speed), 0.1)))
     return obs
 
 
@@ -168,6 +172,10 @@ class RLPolicyController:
             i += 1
         if not self.layers:
             raise ValueError(f"No weight matrices (w0, b0, ...) found in {self.model_path}")
+        self.obs_dim = int(self.layers[0][0].shape[1])
+        self.front_sectors = self.obs_dim - REAR_SECTORS - 4
+        if self.front_sectors < 1:
+            raise ValueError(f"Invalid input dim {self.obs_dim} in {self.model_path}")
 
     def forward(self, obs: np.ndarray) -> np.ndarray:
         h = np.asarray(obs, dtype=np.float32)
@@ -194,6 +202,8 @@ class RLPolicyController:
             rear_scan=rear_scan,
             prev_v=self.prev_v,
             max_speed=self.speed,
+            front_sectors=self.front_sectors,
         )
-        rear_clear = rear_ok and float(obs[12:14].min()) * MAX_LIDAR_RANGE > 0.50
+        r_slice = obs[self.front_sectors : self.front_sectors + REAR_SECTORS]
+        rear_clear = rear_ok and float(r_slice.min()) * MAX_LIDAR_RANGE > 0.50
         return self.act_from_obs(obs, rear_ok=rear_clear)
