@@ -1,0 +1,13 @@
+trial,state,val_opt_score,succ_pct,col_pct,mean_ret,wall_s,params
+0,COMPLETE,75.71,80.0,20.0,57.1,302.1,"{'loss_fn': 'huber_0.5', 'n_step': 1, 'lr': 8.895005592204668e-05, 'lr_decay': False, 'tau': 0.008470523637870531, 'gamma': 0.985, 'hidden': 256, 'n_layers': 3, 'batch_size': 128}"
+1,COMPLETE,84.96,83.3,10.0,66.22,191.6,"{'loss_fn': 'huber_0.5', 'n_step': 3, 'lr': 8.975689986676068e-05, 'lr_decay': False, 'tau': 0.004271413337963742, 'gamma': 0.985, 'hidden': 128, 'n_layers': 3, 'batch_size': 64}"
+2,COMPLETE,75.55,80.0,20.0,55.51,360.0,"{'loss_fn': 'mse', 'n_step': 3, 'lr': 0.0001915394072605599, 'lr_decay': False, 'tau': 0.00852013882749107, 'gamma': 0.995, 'hidden': 256, 'n_layers': 3, 'batch_size': 128}"
+3,COMPLETE,70.27,76.7,23.3,52.7,206.9,"{'loss_fn': 'huber_1.0', 'n_step': 3, 'lr': 8.371005314515873e-05, 'lr_decay': True, 'tau': 0.0043098318951095595, 'gamma': 0.985, 'hidden': 256, 'n_layers': 2, 'batch_size': 64}"
+4,COMPLETE,72.13,76.7,20.0,54.61,191.4,"{'loss_fn': 'huber_0.5', 'n_step': 3, 'lr': 8.994473597617736e-05, 'lr_decay': True, 'tau': 0.0044427791879145815, 'gamma': 0.97, 'hidden': 128, 'n_layers': 3, 'batch_size': 64}"
+5,PRUNED,39.29,,,,,"{'loss_fn': 'mse', 'n_step': 3, 'lr': 0.00010635464007940603, 'lr_decay': False, 'tau': 0.008768883680316654, 'gamma': 0.99, 'hidden': 256, 'n_layers': 3, 'batch_size': 128}"
+6,PRUNED,74.04,,,,,"{'loss_fn': 'huber_1.0', 'n_step': 3, 'lr': 0.00027442761777116164, 'lr_decay': False, 'tau': 0.008192260457601708, 'gamma': 0.985, 'hidden': 256, 'n_layers': 2, 'batch_size': 128}"
+7,PRUNED,70.27,,,,,"{'loss_fn': 'huber_0.5', 'n_step': 1, 'lr': 0.00010112783311391005, 'lr_decay': True, 'tau': 0.002285903442799512, 'gamma': 0.985, 'hidden': 128, 'n_layers': 2, 'batch_size': 128}"
+8,PRUNED,70.27,,,,,"{'loss_fn': 'huber_0.5', 'n_step': 1, 'lr': 8.364751126651633e-05, 'lr_decay': False, 'tau': 0.002331352180657138, 'gamma': 0.995, 'hidden': 256, 'n_layers': 2, 'batch_size': 128}"
+9,COMPLETE,77.64,80.0,16.7,59.76,217.8,"{'loss_fn': 'huber_0.5', 'n_step': 3, 'lr': 9.806290766187675e-05, 'lr_decay': True, 'tau': 0.006658208478614464, 'gamma': 0.97, 'hidden': 256, 'n_layers': 3, 'batch_size': 64}"
+10,PRUNED,1.2,,,,,"{'loss_fn': 'mse', 'n_step': 3, 'lr': 0.00029740219082097675, 'lr_decay': False, 'tau': 0.008220336332896797, 'gamma': 0.985, 'hidden': 256, 'n_layers': 2, 'batch_size': 128}"
+11,PRUNED,-14.96,,,,,"{'loss_fn': 'mse', 'n_step': 1, 'lr': 0.00015153620800382463, 'lr_decay': False, 'tau': 0.0036584988470518003, 'gamma': 0.97, 'hidden': 256, 'n_layers': 3, 'batch_size': 128}"

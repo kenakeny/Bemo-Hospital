@@ -157,22 +157,23 @@ class RLPolicyController:
                 f"Train first with: python tools/train_rl.py --algo {algo}"
             )
         data = np.load(self.model_path)
-        self.w0 = np.asarray(data["w0"], dtype=np.float32)
-        self.b0 = np.asarray(data["b0"], dtype=np.float32)
-        self.w1 = np.asarray(data["w1"], dtype=np.float32)
-        self.b1 = np.asarray(data["b1"], dtype=np.float32)
-        self.w2 = np.asarray(data["w2"], dtype=np.float32)
-        self.b2 = np.asarray(data["b2"], dtype=np.float32)
+        self.layers: list[tuple[np.ndarray, np.ndarray]] = []
+        i = 0
+        while f"w{i}" in data:
+            self.layers.append(
+                (np.asarray(data[f"w{i}"], dtype=np.float32), np.asarray(data[f"b{i}"], dtype=np.float32))
+            )
+            i += 1
+        if not self.layers:
+            raise ValueError(f"No weight matrices (w0, b0, ...) found in {self.model_path}")
 
     def forward(self, obs: np.ndarray) -> np.ndarray:
-        x = np.asarray(obs, dtype=np.float32)
-        if self.algo == "ddqn":
-            h = np.maximum(0.0, x @ self.w0.T + self.b0)
-            h = np.maximum(0.0, h @ self.w1.T + self.b1)
-            return h @ self.w2.T + self.b2
-        h = np.tanh(x @ self.w0.T + self.b0)
-        h = np.tanh(h @ self.w1.T + self.b1)
-        return h @ self.w2.T + self.b2
+        h = np.asarray(obs, dtype=np.float32)
+        for idx, (w, b) in enumerate(self.layers):
+            h = h @ w.T + b
+            if idx < len(self.layers) - 1:
+                h = np.maximum(0.0, h) if self.algo == "ddqn" else np.tanh(h)
+        return h
 
     def act_from_obs(self, obs: np.ndarray, rear_ok: bool = True) -> tuple[float, float]:
         out = self.forward(obs)

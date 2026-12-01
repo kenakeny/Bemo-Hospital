@@ -8,7 +8,7 @@
 
 *A simulated hospital robot that maps its environment, navigates between departments, avoids obstacles, and prioritizes urgent deliveries.*
 
-[Features](#-features) · [Getting Started](#-getting-started) · [Control Panels](#-web-control-panels) · [Scenarios](#-scenarios) · [Evaluation](#-testing--evaluation)
+[Features](#-features) · [Getting Started](#-getting-started) · [Control Panels](#-web-control-panels) · [Terminal Commands](#run-from-the-terminal) · [Scenarios](#-scenarios) · [Fitness Function](#pso-fitness-function) · [Evaluation](#-testing--evaluation)
 
 </div>
 
@@ -18,14 +18,13 @@
 
 Hospitals regularly transport medicine, samples, and equipment between departments. **BEMO** explores how an autonomous mobile robot could support those deliveries in a simulated hospital environment.
 
-The project combines **SLAM-based mapping**, **occupancy-grid path planning**, **local motion control**, **dynamic obstacle detection**, and **priority-based delivery scheduling**. All robot motion takes place in **Gazebo**. A browser-based control panel sends commands to ROS 2 but does not simulate navigation itself.
-
-> **Scope:** Educational simulation, not a real-world hospital deployment or a certified collision-avoidance system.
+The project combines **SLAM-based mapping**, **occupancy-grid path planning**, **local motion control**, **dynamic obstacle detection**, and **priority-based delivery scheduling**.
 
 ## ✨ Features
 
 | Component | Implementation |
 |---|---|
+
 | **Environment** | 24 × 14 m simulated hospital with departments, furniture, corridors, and docking point |
 | **Robot** | Differential-drive mobile robot with 2D LiDAR and wheel odometry |
 | **Mapping** | SLAM Toolbox, saved 5 cm occupancy grid |
@@ -103,7 +102,26 @@ ros2 pkg prefix arc_gazebo
 ros2 pkg prefix robot_workshop
 ```
 
-### Launch Gazebo
+## 🖥️ Web Control Panels
+
+Use the same sourced Ubuntu/WSL terminal from the build step. Pick the panel for the run you want.
+
+| Run | Command | Open in your browser |
+| --- | --- | --- |
+| Single BEMO | `python3 tools/control_panel.py` | [localhost:8765](http://localhost:8765) |
+| Three BEMOs | `python3 tools/multi_control_panel.py` | [localhost:8766](http://localhost:8766) |
+
+1. Pick a scenario, planner and controller. On the fleet panel, also pick **Discrete PSO** or **Priority + Dist**.
+2. Click **Launch Gazebo** for one robot or **Launch Gazebo Fleet** for three.
+3. Submit a delivery with **Send BEMO**, or use **Queue the scenario's demo deliveries** on the single-robot panel and **Queue 6-Task Concurrent Batch** on the fleet panel. Both panels start with an empty delivery queue.
+
+To compare planners on the same layout, use **Same layout** and keep the **Layout #** fixed on the single-robot panel.
+
+## Run from the terminal
+
+Run these commands from the workspace with the same setup as in [Build](#build). The ROS 2 launch files start Gazebo and the nodes for each run.
+
+### Single robot
 
 Start the **static** scenario with **A* + Pure Pursuit** and automatic demo tasks:
 
@@ -112,41 +130,52 @@ ros2 launch robot_workshop delivery_scenario.launch.py \
   scenario:=static algorithm:=astar controller:=pursuit auto_tasks:=true
 ```
 
-Change the algorithm to `dijkstra`, the controller to `pid`, `ddqn`, or `ppo`, or the scenario to `dynamic` or `emergency` as needed.
+> Change the algorithm to `dijkstra`, the controller to `pid`, `ddqn`, or `ppo`, or the scenario to `dynamic` or `emergency` as needed.
 
-#### Multi-Robot Fleet (3× BEMO)
+Set `auto_tasks:=false` if you want to send your own orders.
+
+### Three-robot fleet
 
 ```bash
 ros2 launch robot_workshop multi_delivery.launch.py \
   scenario:=dynamic algorithm:=astar controller:=ppo allocator:=pso
 ```
+> Change the algorithm to `dijkstra`, the controller to `pid`, `ddqn`, or `ppo`, or the scenario to `dynamic` or `emergency` as needed.
+The fleet waits for orders. Use `allocator:=priority_distance` to run the priority and distance baseline.
 
-Spawns three namespaced BEMOs (`bemo_1` Teal, `bemo_2` Orange, `bemo_3` Purple) with shared `/map`, per-robot `amcl`, and `fleet_node` coordinating Discrete PSO task allocation, prioritized path penalties, doorway reservations, and peer safety guards.
+### Send an order
 
-## 🖥️ Web Control Panels
-
-The easiest way to operate BEMO is through the local control panel (single robot on **http://localhost:8765**, or 3-robot fleet on **http://localhost:8766**):
+Open a second Ubuntu/WSL terminal, repeat the sourcing commands from [Build](#build), and send a task. The same command works for the single robot and the fleet.
 
 ```bash
-source /opt/ros/jazzy/setup.bash
-source ~/arc_ws/install/setup.bash
-cd /mnt/c/Users/user/ros/student_ws
-source install/local_setup.bash
-python3 tools/control_panel.py         # Single BEMO (:8765)
-python3 tools/multi_control_panel.py   # 3× BEMO Swarm Fleet (:8766)
+ros2 run robot_workshop submit_task \
+  --id routine-1 --pickup Pharmacy --destination Ward \
+  --payload medication --priority 2 --authorization 1
+
+# Single robot
+ros2 topic echo /delivery_status
+
+# Fleet
+ros2 topic echo /fleet/assignments
 ```
 
-Both panels let you select the scenario, planner (`Dijkstra` / `A*`), controller (`Pure Pursuit` / `PID` / `DDQN` / `PPO`), allocator (`Discrete PSO` / `Priority + Dist` on the fleet panel), live speed, and submit deliveries or emergency preemptions.
+Use a new `--id` for each order. Stop the current launch with `Ctrl+C` before starting another.
 
-> **Important:** Both panels launch Gazebo without scripted tasks (`auto_tasks:=false`). Click **Demonstrate Scenario** / presets or submit your own order to start moving. Use a fixed obstacle seed on the single-robot panel when comparing planners.
+### Spawn BEMO in Gazebo
+
+For a check of the hospital world and robot spawn without the delivery stack, run
+
+```bash
+ros2 launch bemo_control spawn.launch.py obstacle_scenario:=static
+```
 
 ## 🧭 Navigation
 
 BEMO builds an occupancy grid using **SLAM Toolbox** and can later navigate using a saved map and **AMCL**. The planner inflates occupied cells to account for robot clearance and restricts access to protected departments.
 
-Both **A*** and **Dijkstra** use the same map and traversability constraints. A* uses a heuristic to guide search; Dijkstra searches by accumulated cost alone. Optional wall-proximity penalties can encourage paths with more clearance from doorframes. The path is then followed using **Pure Pursuit**, **PID**, or trained **Double DQN** / **PPO** RL policies.
+Both **A***and **Dijkstra** use the same map and traversability constraints. A* uses a heuristic to guide search; Dijkstra searches by accumulated cost alone. Optional wall-proximity penalties can encourage paths with more clearance from doorframes. The path is then followed using **Pure Pursuit**, **PID**, or trained **Double DQN** / **PPO** RL policies.
 
-The saved map is stored at:
+The saved python map is stored at:
 
 ```text
 src/bemo_control/maps/hospital_map.yaml
@@ -180,7 +209,7 @@ Higher priority numbers represent more urgent deliveries. A priority-5 emergency
 ## 🧪 Scenarios
 
 | Scenario | Purpose |
-|---|---|
+| --- | --- |
 | **Static** | Baseline navigation without moving people |
 | **Dynamic** | Detect and react to scripted moving people |
 | **Emergency** | Evaluate urgent delivery scheduling and authorization |
@@ -203,6 +232,25 @@ Stop one scenario before launching another (`Ctrl+C`).
 
 ## 📊 Testing & Evaluation
 
+### PSO fitness function
+
+Discrete PSO tries different ways to split the pending deliveries between the three robots. It estimates when each delivery will finish and keeps the assignment with the lowest score.
+
+```text
+fitness = max(robot_finish_times)
+        + 0.15 × sum(robot_finish_times)
+        + 2.5 × sum(urgent_task_finish_times)
+```
+
+- `robot_finish_times` are the estimated seconds from now until each robot finishes its assigned work. The estimate starts with any remaining work and adds travel and pickup/drop-off time. Each robot's assigned tasks are scored in descending priority, with ties kept in input order.
+- `urgent_task_finish_times` are the estimated completion times for tasks with priority 5 or higher.
+
+The first term measures when the last robot finishes. The second accounts for the total across the fleet. The last term makes an emergency that finishes late cost more, even if the last robot finishes at the same time. These times are estimates from the allocator. Gazebo run times are recorded separately in the metrics.
+
+See [`_evaluate_assignment`](src/robot_workshop/robot_workshop/swarm_core.py#L253) for the implementation.
+
+### Offline checks
+
 Quick checks without Gazebo:
 
 ```bash
@@ -213,11 +261,10 @@ python3 tools/run_scenarios.py
 ### Logs
 
 | Location | Contents |
-|---|---|
+| --- | --- |
 | `task_metrics.csv` | Per-task performance metrics |
 | `~/.ros/log/` | ROS 2 launch and node output |
 | `slam_results/` | Mapping evaluation files |
-
 
 ## ⚠️ Known Limitations
 
@@ -229,7 +276,7 @@ python3 tools/run_scenarios.py
 ## 🛠️ Troubleshooting
 
 | Problem | What to check |
-|---|---|
+| --- | --- |
 | `arc_gazebo` not found | Source `~/arc_ws/install/setup.bash` **before** the student workspace |
 | Gazebo opens, robot stays still | Map/AMCL status, delivery order, `/cmd_vel`, `/delivery_status` |
 | Manager exits after emergency | CSV metric field mismatch in `write_metrics()` |
