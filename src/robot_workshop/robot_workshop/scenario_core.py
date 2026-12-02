@@ -799,6 +799,11 @@ class MissionController:
                 if self.no_route_since is None:
                     self.no_route_since = t
                 waited = t - self.no_route_since
+                # Flush stale 60 s ghost-wall cells in DynamicLayer if NO_ROUTE persists >= 10 s;
+                # any real obstacle still in view is re-inserted on the very next LiDAR scan.
+                if waited >= 10.0 and self.layer.cells:
+                    self.layer.cells.clear()
+                    self.layer._clear_hits.clear()
                 # An emergency never gives up: it keeps trying (and keeps saying why) until a route exists.
                 limit = float("inf") if self.active.priority >= 5 else self.no_route_give_up_s
                 if waited > limit:

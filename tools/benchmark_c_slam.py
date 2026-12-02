@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Head-to-head performance & accuracy benchmark: Pure C11 vs Python Environment Mapping & SLAM.
+"""Head-to-head performance & accuracy benchmark: Pure C++17 vs Python Environment Mapping & SLAM.
 
 Generates a deterministic hospital exploration trajectory over the real BEMO hospital map
 (``src/bemo_control/maps/hospital_map.yaml``), simulates 180-ray 2D LiDAR scans plus realistic
 odometry drift, and runs:
   1. Python reference (``PySlam``)
-  2. Pure C11 shared library via ctypes (``CSlamBridge``)
-  3. Standalone Pure C11 CLI (``bemo_slam_cli``, zero Python overhead)
+  2. C++17 shared library via ctypes (``CSlamBridge``)
+  3. Standalone Pure C++17 CLI (``bemo_slam_cli``, zero Python overhead)
 
 Outputs:
-  - ``results/C_SLAM_BENCHMARK.md``
-  - ``results/c_slam_benchmark.csv``
-  - ``results/c_slam_comparison.png``
+  - ``results/CPP_SLAM_BENCHMARK.md``
+  - ``results/cpp_slam_benchmark.csv``
+  - ``results/cpp_slam_comparison.png``
 """
 
 from __future__ import annotations
@@ -45,7 +45,12 @@ TOUR_PLACES = ("Dock", "Pharmacy", "Ward", "Laboratory", "Reception", "Emergency
 
 def _find_cli_binary() -> Path | None:
     names = ("bemo_slam_cli.exe",) if platform.system() == "Windows" else ("bemo_slam_cli",)
-    for rel in (Path("build/c_slam"), Path("install/bemo_control/lib/bemo_control"), Path("build/bemo_control")):
+    for rel in (
+        Path("build/cpp_slam"),
+        Path("install/bemo_control/lib/bemo_control"),
+        Path("build/bemo_control"),
+        Path("build/c_slam"),
+    ):
         for name in names:
             cand = ROOT / rel / name
             if cand.is_file():
@@ -278,29 +283,29 @@ def _plot_comparison(trace: dict, py_res: dict, c_res: dict, cli_res: dict | Non
     c_sl, r_sl = _to_rc(c_res["est_poses"])
     ax.plot(c_gt, r_gt, "k--", lw=1.6, label="Ground Truth")
     ax.plot(c_od, r_od, color="#dc2626", lw=1.3, alpha=0.8, label="Raw Odometry (drifted)")
-    ax.plot(c_sl, r_sl, color="#0d9488", lw=1.8, label="C11 SLAM")
-    ax.set_title("Hospital Trajectory: Odometry Drift vs C11 SLAM")
+    ax.plot(c_sl, r_sl, color="#0d9488", lw=1.8, label="C++17 (ctypes)")
+    ax.set_title("Hospital Trajectory: Odometry Drift vs C++17 SLAM")
     ax.legend(loc="lower right", fontsize=8)
     ax.set_xlim(0, grid_w)
     ax.set_ylim(0, grid_h)
 
-    # Panel 2: Built C11 Occupancy Grid
+    # Panel 2: Built C++17 Occupancy Grid
     ax2 = axes[1]
     occ = c_res["occ"]
     vis = np.full(occ.shape, 0.55, dtype=np.float32)
     vis[occ >= 0] = 1.0 - (occ[occ >= 0] / 100.0)
     ax2.imshow(vis, origin="lower", cmap="gray", vmin=0, vmax=1)
-    ax2.set_title(f"C11 Occupancy Map ({c_res['metrics'].explored_area_m2:.1f} m² explored)")
+    ax2.set_title(f"C++17 Occupancy Map ({c_res['metrics'].explored_area_m2:.1f} m² explored)")
     ax2.set_xlim(0, grid_w)
     ax2.set_ylim(0, grid_h)
 
     # Panel 3: Runtime comparison bar chart (log scale)
     ax3 = axes[2]
-    labels = ["Python\n(PySlam)", "C11\n(ctypes)"]
+    labels = ["Python\n(PySlam)", "C++17\n(ctypes)"]
     vals = [py_res["ms_per_scan"], c_res["ms_per_scan"]]
     colors = ["#ea580c", "#0d9488"]
     if cli_res is not None:
-        labels.append("Pure C11\n(CLI)")
+        labels.append("Pure C++17\n(standalone CLI)")
         vals.append(cli_res["ms_per_scan"])
         colors.append("#2563eb")
     bars = ax3.bar(labels, vals, color=colors, width=0.55)
@@ -311,7 +316,7 @@ def _plot_comparison(trace: dict, py_res: dict, c_res: dict, cli_res: dict | Non
     for bar, v in zip(bars, vals):
         ax3.text(bar.get_x() + bar.get_width() / 2.0, v * 1.15, f"{v:.2f} ms", ha="center", va="bottom", fontsize=9, fontweight="bold")
 
-    fig.suptitle("BEMO Bonus: Pure C11 vs Python Environment Mapping & Correlative Scan-Matching SLAM", fontsize=12, fontweight="bold")
+    fig.suptitle("BEMO Bonus: Pure C++17 vs Python Environment Mapping & Correlative Scan-Matching SLAM", fontsize=12, fontweight="bold")
     fig.tight_layout()
     out_png.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_png, dpi=140)
@@ -319,7 +324,7 @@ def _plot_comparison(trace: dict, py_res: dict, c_res: dict, cli_res: dict | Non
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Benchmark C11 vs Python Mapping & SLAM on BEMO hospital map.")
+    ap = argparse.ArgumentParser(description="Benchmark C++17 vs Python Mapping & SLAM on BEMO hospital map.")
     ap.add_argument("--step-spacing", type=float, default=0.35, help="Metres between scans along exploration tour.")
     ap.add_argument("--n-rays", type=int, default=180, help="LiDAR rays per scan.")
     ap.add_argument("--seed", type=int, default=42)
@@ -343,15 +348,15 @@ def main() -> None:
     # 1. Python reference
     py_slam = PySlam(cfg)
     py_res = _run_engine(py_slam, trace)
-    print(f"[Python] total={py_res['total_ms']:.1f} ms | {py_res['ms_per_scan']:.2f} ms/scan ({py_res['hz']:.1f} Hz)", flush=True)
+    print(f"[Python (PySlam)] total={py_res['total_ms']:.1f} ms | {py_res['ms_per_scan']:.2f} ms/scan ({py_res['hz']:.1f} Hz)", flush=True)
 
-    # 2. C11 via ctypes
+    # 2. C++17 via ctypes
     c_slam = CSlamBridge(cfg)
     c_res = _run_engine(c_slam, trace)
     c_slam.close()
-    print(f"[C11 ctypes] total={c_res['total_ms']:.1f} ms | {c_res['ms_per_scan']:.2f} ms/scan ({c_res['hz']:.1f} Hz) | speedup={py_res['total_ms']/c_res['total_ms']:.1f}x", flush=True)
+    print(f"[C++17 (ctypes)] total={c_res['total_ms']:.1f} ms | {c_res['ms_per_scan']:.2f} ms/scan ({c_res['hz']:.1f} Hz) | speedup={py_res['total_ms']/c_res['total_ms']:.1f}x", flush=True)
 
-    # 3. Standalone Pure C11 CLI (optional if built)
+    # 3. Standalone Pure C++17 CLI (optional if built)
     cli_res = None
     cli_bin = _find_cli_binary()
     if cli_bin is not None:
@@ -360,7 +365,7 @@ def main() -> None:
             _write_trace_bin(bin_path, cfg, trace)
             out = subprocess.check_output([str(cli_bin), str(bin_path), "7"], text=True)
             cli_res = json.loads(out.strip())
-            print(f"[C11 CLI] total={cli_res['total_ms']:.1f} ms | {cli_res['ms_per_scan']:.2f} ms/scan ({cli_res['hz']:.1f} Hz) | speedup={py_res['total_ms']/cli_res['total_ms']:.1f}x", flush=True)
+            print(f"[Pure C++17 (standalone CLI)] total={cli_res['total_ms']:.1f} ms | {cli_res['ms_per_scan']:.2f} ms/scan ({cli_res['hz']:.1f} Hz) | speedup={py_res['total_ms']/cli_res['total_ms']:.1f}x", flush=True)
 
     # Accuracy & parity metrics
     odom_pos_rmse, odom_ang_rmse = _pose_rmse(trace["odom_poses"], trace["gt_poses"])
@@ -393,7 +398,7 @@ def main() -> None:
             explored_m2=round(py_res["metrics"].explored_area_m2, 2),
         ),
         dict(
-            impl="C11 (ctypes)",
+            impl="C++17 (ctypes)",
             steps=n_steps,
             total_ms=round(c_res["total_ms"], 2),
             match_ms=round(c_res["match_ms"], 2),
@@ -412,7 +417,7 @@ def main() -> None:
     if cli_res is not None:
         rows.append(
             dict(
-                impl="Pure C11 (standalone CLI)",
+                impl="Pure C++17 (standalone CLI)",
                 steps=n_steps,
                 total_ms=round(cli_res["total_ms"], 2),
                 match_ms=round(cli_res["match_ms"], 2),
@@ -430,15 +435,15 @@ def main() -> None:
         )
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    with open(RESULTS_DIR / "c_slam_benchmark.csv", "w", newline="", encoding="utf-8") as f:
+    with open(RESULTS_DIR / "cpp_slam_benchmark.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
 
-    _plot_comparison(trace, py_res, c_res, cli_res, RESULTS_DIR / "c_slam_comparison.png")
+    _plot_comparison(trace, py_res, c_res, cli_res, RESULTS_DIR / "cpp_slam_comparison.png")
 
     md = [
-        "# Bonus: Pure C11 vs Python Environment Mapping & SLAM Benchmark",
+        "# Bonus: Pure C++17 vs Python Environment Mapping & SLAM Benchmark",
         "",
         f"> **Testbed:** Full hospital exploration tour (`{' → '.join(TOUR_PLACES)}`), `{n_steps}` scans × `{args.n_rays}` rays over `{cfg.width}×{cfg.height}` grid (`{cfg.resolution:.2f} m/cell`), with synthetic odometry drift + 1 cm LiDAR noise. Both implementations execute the exact same log-odds Bresenham raycaster, 2-stage coarse-to-fine correlative scan matcher, `int8` OccupancyGrid export, despeckle, and 7-cell obstacle inflation.",
         "",
@@ -460,19 +465,19 @@ def main() -> None:
         "|---|---:|---:|---:|---:|---:|",
         f"| `Raw Odometry (no SLAM)` | {odom_pos_rmse:.4f} | {odom_ang_rmse:.2f} | — | — | — |",
         f"| `Python (PySlam)` | {py_pos_rmse:.4f} | {py_ang_rmse:.2f} | {py_res['metrics'].explored_area_m2:.2f} | {py_map_acc['cell_acc']*100:.2f}% | {py_map_acc['f1']:.4f} |",
-        f"| `C11 (bemo_slam)` | {c_pos_rmse:.4f} | {c_ang_rmse:.2f} | {c_res['metrics'].explored_area_m2:.2f} | {c_map_acc['cell_acc']*100:.2f}% | {c_map_acc['f1']:.4f} |",
+        f"| `C++17 (ctypes)` | {c_pos_rmse:.4f} | {c_ang_rmse:.2f} | {c_res['metrics'].explored_area_m2:.2f} | {c_map_acc['cell_acc']*100:.2f}% | {c_map_acc['f1']:.4f} |",
         "",
-        "## 3. Numerical Parity (C11 vs Python)",
+        "## 3. Numerical Parity (C++17 vs Python)",
         "",
         f"- **Exact OccupancyGrid cell agreement:** `{cell_agree_pct:.2f}%`",
         f"- **Max trajectory divergence across all {n_steps} poses:** `{pose_diff_m*100:.2f} cm` (float32 vs float64 rounding in tie-breaking)",
         f"- **Odometry drift reduction:** Position RMSE dropped from `{odom_pos_rmse:.3f} m` (raw odometry) to `{c_pos_rmse:.3f} m` (`{(1.0 - c_pos_rmse/max(odom_pos_rmse, 1e-6))*100:.1f}%` reduction).",
         "",
-        "![C11 vs Python Mapping & SLAM Comparison](c_slam_comparison.png)",
+        "![C++17 vs Python Mapping & SLAM Comparison](cpp_slam_comparison.png)",
         "",
     ])
-    (RESULTS_DIR / "C_SLAM_BENCHMARK.md").write_text("\n".join(md), encoding="utf-8")
-    print(f"Saved {RESULTS_DIR / 'C_SLAM_BENCHMARK.md'} and {RESULTS_DIR / 'c_slam_comparison.png'}", flush=True)
+    (RESULTS_DIR / "CPP_SLAM_BENCHMARK.md").write_text("\n".join(md), encoding="utf-8")
+    print(f"Saved {RESULTS_DIR / 'CPP_SLAM_BENCHMARK.md'} and {RESULTS_DIR / 'cpp_slam_comparison.png'}", flush=True)
 
 
 if __name__ == "__main__":

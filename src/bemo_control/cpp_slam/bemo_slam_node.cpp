@@ -1,8 +1,8 @@
 /*
  * bemo_slam_node.cpp — ROS 2 Jazzy (rclcpp) Live SLAM & Environment Mapping Node
  *
- * Wraps the Pure C11 correlative scan-matching SLAM & log-odds occupancy mapping
- * engine (bemo_slam.h) for real-time online mapping in Gazebo / hardware.
+ * Uses the native C++17 correlative scan-matching SLAM & log-odds occupancy mapping
+ * engine (bemo::SlamEngine) for real-time online mapping in Gazebo / hardware.
  */
 
 #include <chrono>
@@ -23,7 +23,7 @@
 #include <sensor_msgs/msg/laser_scan.hpp>
 #include <tf2_ros/transform_broadcaster.h>
 
-#include "bemo_slam.h"
+#include "bemo_slam.hpp"
 
 namespace
 {
@@ -53,7 +53,7 @@ class BemoSlamNode : public rclcpp::Node
 {
 public:
   BemoSlamNode()
-  : rclcpp::Node("bemo_c_slam")
+  : rclcpp::Node("bemo_cpp_slam")
   {
     const int64_t width_param = this->declare_parameter<int64_t>("width", 520);
     const int64_t height_param = this->declare_parameter<int64_t>("height", 320);
@@ -75,17 +75,14 @@ public:
       throw std::invalid_argument("publish_period_s must be positive");
     }
 
-    cfg_ = bemo_slam_default_config(
+    cfg_ = bemo::SlamConfig::make_default(
       static_cast<int32_t>(width_param),
       static_cast<int32_t>(height_param),
       static_cast<float>(resolution_param),
       static_cast<float>(origin_x_param),
       static_cast<float>(origin_y_param));
 
-    slam_ = bemo_slam_create(&cfg_);
-    if (!slam_) {
-      throw std::runtime_error("Failed to allocate BemoSlam engine");
-    }
+    slam_ = std::make_unique<bemo::SlamEngine>(cfg_);
 
     // Pre-size static OccupancyGrid metadata and buffer
     map_msg_.header.frame_id = map_frame_;
@@ -126,7 +123,7 @@ public:
 
     RCLCPP_INFO(
       this->get_logger(),
-      "bemo_c_slam ready (%dx%d @ %.3f m, origin=(%.2f, %.2f), do_match=%s, frames=%s->%s)",
+      "bemo_cpp_slam ready (%dx%d @ %.3f m, origin=(%.2f, %.2f), do_match=%s, frames=%s->%s)",
       cfg_.width,
       cfg_.height,
       cfg_.resolution,
@@ -135,14 +132,6 @@ public:
       do_match_ ? "true" : "false",
       map_frame_.c_str(),
       odom_frame_.c_str());
-  }
-
-  ~BemoSlamNode() override
-  {
-    if (slam_) {
-      bemo_slam_destroy(slam_);
-      slam_ = nullptr;
-    }
   }
 
 private:
@@ -211,15 +200,14 @@ private:
           msg->angle_min + static_cast<float>(i) * msg->angle_increment;
       }
 
-      const BemoStepResult res = bemo_slam_step(
-        slam_,
+      const bemo::StepResult res = slam_->step(
         static_cast<float>(pred_x_),
         static_cast<float>(pred_y_),
         static_cast<float>(pred_theta_),
         angles_.data(),
         msg->ranges.data(),
         n_rays,
-        do_match_ ? 1 : 0);
+        do_match_);
 
       est_x_ = static_cast<double>(res.x);
       est_y_ = static_cast<double>(res.y);
@@ -285,10 +273,10 @@ private:
       const auto stamp = this->now();
       map_msg_.header.stamp = stamp;
       map_msg_.info.map_load_time = stamp;
-      bemo_slam_export_occupancy(slam_, map_msg_.data.data());
+      slam_->export_occupancy(map_msg_.data.data());
       map_pub_->publish(map_msg_);
 
-      scans = bemo_slam_scan_count(slam_);
+      scans = slam_->scan_count();
       if (!match_ms_window_.empty()) {
         const double inv_n = 1.0 / static_cast<double>(match_ms_window_.size());
         avg_match_ms = match_ms_sum_ * inv_n;
@@ -305,7 +293,7 @@ private:
       const double throughput_hz = (avg_total_ms > 1e-6) ? (1000.0 / avg_total_ms) : 0.0;
       RCLCPP_INFO(
         this->get_logger(),
-        "scans=%d pose=(%.2f, %.2f, %.2f rad) | C engine rolling avg: match=%.3f ms + map=%.3f ms = %.3f ms/scan (%.1f Hz)",
+        "scans=%d pose=(%.2f, %.2f, %.2f rad) | C++17 engine rolling avg: match=%.3f ms + map=%.3f ms = %.3f ms/scan (%.1f Hz)",
         scans,
         pose_x,
         pose_y,
@@ -317,8 +305,8 @@ private:
     }
   }
 
-  BemoSlamConfig cfg_{};
-  BemoSlam * slam_{nullptr};
+  bemo::SlamConfig cfg_{};
+  std::unique_ptr<bemo::SlamEngine> slam_;
 
   std::string map_frame_;
   std::string odom_frame_;
@@ -359,7 +347,7 @@ int main(int argc, char ** argv)
     auto node = std::make_shared<BemoSlamNode>();
     rclcpp::spin(node);
   } catch (const std::exception & e) {
-    RCLCPP_FATAL(rclcpp::get_logger("bemo_c_slam"), "Fatal error: %s", e.what());
+    RCLCPP_FATAL(rclcpp::get_logger("bemo_cpp_slam"), "Fatal error: %s", e.what());
     rclcpp::shutdown();
     return 1;
   }

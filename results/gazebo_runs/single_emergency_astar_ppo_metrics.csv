@@ -1,0 +1,4 @@
+task,priority,authorization,pickup,destination,status,t_submit,t_start,t_end,distance_m,replans,wait_s,preemptions,planned_m,expanded,plan_ms,plans
+R1,1,1,Pharmacy,Laboratory,ACTIVE,32.5,32.55,,1.32,0,0.0,0,4.3,1340,4.17,2
+R2,1,1,Reception,Ward,QUEUED,32.52,,,0.0,0,0.0,0,0.0,0,0.0,0
+X1,3,1,,Operating_Theatre,ACCESS_DENIED,37.5,,,0.0,0,0.0,0,0.0,0,0.0,0

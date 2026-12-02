@@ -1,4 +1,4 @@
-"""Unit and C11-vs-Python parity tests for Environment Mapping & Correlative Scan-Matching SLAM."""
+"""Unit and C++17-vs-Python parity tests for Environment Mapping & Correlative Scan-Matching SLAM."""
 
 from __future__ import annotations
 
@@ -72,9 +72,10 @@ def test_py_slam_despeckle_and_inflate():
 
 
 def test_c_slam_parity_with_python():
+    """Verify numerical parity between C++17 (extern "C" ctypes bridge) and Python SLAM."""
     lib = find_c_slam_library()
     if lib is None:
-        pytest.skip("Compiled C11 SLAM library not built yet (run colcon build --packages-select bemo_control)")
+        pytest.skip("Compiled C++17 SLAM library not built yet (run colcon build --packages-select bemo_control)")
 
     cfg = SlamConfig(width=140, height=140, resolution=0.05, origin_x=-0.525, origin_y=-0.525)
     py_s = PySlam(cfg)
@@ -93,7 +94,7 @@ def test_c_slam_parity_with_python():
     occ_py = py_s.export_occupancy()
     occ_c = c_s.export_occupancy()
     agree = float(np.mean(occ_py == occ_c))
-    assert agree > 0.98, f"C and Python occupancy grids diverged: {agree*100:.2f}% agreement"
+    assert agree > 0.98, f"C++17 and Python occupancy grids diverged: {agree*100:.2f}% agreement"
 
     bin_py = PySlam.to_binary(occ_py, 65, True)
     bin_c = c_s.to_binary(occ_py, 65, True)

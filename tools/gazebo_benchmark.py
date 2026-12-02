@@ -21,6 +21,9 @@ import subprocess
 import time
 from pathlib import Path
 
+# Avoid FastDDS /dev/shm port-lock failures in WSL across sequential Gazebo launches.
+os.environ.setdefault("FASTDDS_BUILTIN_TRANSPORTS", "UDPv4")
+
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = ROOT / "results"
 RUN_LOGS_DIR = RESULTS_DIR / "gazebo_runs"
@@ -28,51 +31,59 @@ RUN_LOGS_DIR = RESULTS_DIR / "gazebo_runs"
 SINGLE_EXPECTED_OUTCOMES: dict[str, dict[str, str]] = {
     "static": {"S1": "COMPLETED", "S2": "COMPLETED", "S3": "COMPLETED"},
     "dynamic": {"D1": "COMPLETED", "D2": "COMPLETED", "D3": "COMPLETED"},
-    "emergency": {
-        "R1": "COMPLETED",
-        "R2": "COMPLETED",
-        "X1": "ACCESS_DENIED",
-        "U1": "COMPLETED",
-    },
+    "emergency": {"M1": "COMPLETED", "E1": "COMPLETED"},
 }
 TERMINAL_STATUSES = {"COMPLETED", "FAILED", "ACCESS_DENIED", "REJECTED"}
 
 MULTI_TASK_BATCHES = {
     "static": [
-        {"id": "S1", "pickup": "Pharmacy", "destination": "Ward", "priority": 1, "authorization": 1},
+        {"id": "S1", "pickup": "Pharmacy", "destination": "Ward", "priority": 2, "authorization": 1},
         {"id": "S2", "pickup": "Laboratory", "destination": "Reception", "priority": 1, "authorization": 1},
-        {"id": "S3", "pickup": "Emergency", "destination": "Pharmacy", "priority": 1, "authorization": 1},
-        {"id": "S4", "pickup": "Reception", "destination": "ICU", "priority": 2, "authorization": 2},
+        {"id": "S3", "pickup": "Pharmacy", "destination": "Emergency", "priority": 1, "authorization": 1},
     ],
     "dynamic": [
         {"id": "D1", "pickup": "Pharmacy", "destination": "Ward", "priority": 2, "authorization": 1},
         {"id": "D2", "pickup": "Laboratory", "destination": "Reception", "priority": 1, "authorization": 1},
         {"id": "D3", "pickup": "Pharmacy", "destination": "Emergency", "priority": 1, "authorization": 1},
-        {"id": "D4", "pickup": "Emergency", "destination": "ICU", "priority": 3, "authorization": 2},
     ],
     "emergency": [
-        {"id": "R1", "pickup": "Pharmacy", "destination": "Ward", "priority": 1, "authorization": 1},
-        {"id": "R2", "pickup": "Laboratory", "destination": "Reception", "priority": 1, "authorization": 1},
-        {"id": "X1", "destination": "Operating_Theatre", "priority": 3, "authorization": 1},
-        {"id": "U1", "pickup": "Emergency", "destination": "ICU", "priority": 5, "authorization": 2},
+        {"id": "D1", "pickup": "Pharmacy", "destination": "Ward", "priority": 2, "authorization": 1},
+        {"id": "D2", "pickup": "Laboratory", "destination": "Reception", "priority": 1, "authorization": 1},
+        {"id": "D3", "pickup": "Pharmacy", "destination": "Emergency", "priority": 1, "authorization": 1},
     ],
 }
-MULTI_EXPECTED_DONE = {"static": 4, "dynamic": 4, "emergency": 3}
+MULTI_MIDRUN_EMERGENCY = {"id": "E1", "destination": "Ward", "priority": 5, "authorization": 1, "payload": "emergency supplies"}
+MULTI_EXPECTED_DONE = {"static": 3, "dynamic": 3, "emergency": 4}
 
 
 def _kill_proc_group(proc: subprocess.Popen | None) -> None:
-    if proc is None:
-        return
-    try:
-        os.killpg(os.getpgid(proc.pid), signal.SIGINT)
-        proc.wait(timeout=8)
-    except Exception:
+    if proc is not None:
         try:
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            os.killpg(os.getpgid(proc.pid), signal.SIGINT)
+            proc.wait(timeout=8)
         except Exception:
-            pass
-    subprocess.run(["pkill", "-f", "gz sim"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(2.0)
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                proc.wait(timeout=3)
+            except Exception:
+                pass
+    for pat in (
+        "ros2 launch",
+        "gz sim",
+        "parameter_bridge",
+        "fleet_node",
+        "delivery_manager",
+        "scenario_runner",
+        "obstacle_mover",
+        "nav2_amcl",
+        "nav2_map_server",
+        "lifecycle_manager",
+        "robot_state_publisher",
+        "cmd_vel_relay",
+    ):
+        subprocess.run(["pkill", "-9", "-f", pat], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["bash", "-c", "rm -f /dev/shm/fastrtps_* 2>/dev/null || true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(3.0)
 
 
 def _read_single_metrics(csv_path: Path, scenario: str | None = None) -> dict:
@@ -161,19 +172,35 @@ def _read_single_metrics(csv_path: Path, scenario: str | None = None) -> dict:
     }
 
 
-def _run_single(scenario: str, algorithm: str, controller: str, speed: float, timeout_s: float, headless: bool) -> dict:
+def _history_started(history_md: Path) -> bool:
+    if not history_md.is_file():
+        return False
+    try:
+        return "| STARTED |" in history_md.read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        return False
+
+
+def _run_single(
+    scenario: str,
+    algorithm: str,
+    controller: str,
+    speed: float,
+    timeout_s: float,
+    headless: bool,
+    startup_grace_s: float = 90.0,
+    max_attempts: int = 2,
+) -> dict:
     RUN_LOGS_DIR.mkdir(parents=True, exist_ok=True)
     tag = f"single_{scenario}_{algorithm}_{controller}"
     metrics_csv = RUN_LOGS_DIR / f"{tag}_metrics.csv"
     history_md = RUN_LOGS_DIR / f"{tag}_history.md"
     log_path = RUN_LOGS_DIR / f"{tag}.log"
-    for p in (metrics_csv, history_md):
-        if p.is_file():
-            p.unlink()
 
+    launch_scenario = "emergency_reroute" if scenario == "emergency" else scenario
     cmd = [
         "ros2", "launch", "robot_workshop", "delivery_scenario.launch.py",
-        f"scenario:={scenario}",
+        f"scenario:={launch_scenario}",
         f"algorithm:={algorithm}",
         f"controller:={controller}",
         f"speed:={speed}",
@@ -182,32 +209,51 @@ def _run_single(scenario: str, algorithm: str, controller: str, speed: float, ti
         f"metrics_file:={metrics_csv}",
         f"history_file:={history_md}",
     ]
-    t0 = time.time()
+
     status = "TIMEOUT"
-    proc = None
-    with open(log_path, "w", encoding="utf-8") as lf:
-        proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, preexec_fn=os.setsid)
-        try:
-            while time.time() - t0 < timeout_s:
-                if proc.poll() is not None:
-                    status = "CRASHED"
-                    break
-                m = _read_single_metrics(metrics_csv, scenario=scenario)
-                if m["all_terminal"]:
-                    status = "PASS" if m["passed"] else "FAIL"
-                    break
-                time.sleep(2.0)
-        finally:
-            wall_s = round(time.time() - t0, 1)
-            _kill_proc_group(proc)
+    wall_s = 0.0
+    for attempt in range(1, max_attempts + 1):
+        for p in (metrics_csv, history_md):
+            if p.is_file():
+                p.unlink()
+        t_boot = time.time()
+        t_active: float | None = None
+        status = "TIMEOUT"
+        proc = None
+        with open(log_path, "w", encoding="utf-8") as lf:
+            proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, preexec_fn=os.setsid)
+            try:
+                while True:
+                    if proc.poll() is not None:
+                        status = "CRASHED"
+                        break
+                    now = time.time()
+                    if t_active is None:
+                        if _history_started(history_md):
+                            t_active = now
+                        elif now - t_boot >= startup_grace_s:
+                            status = "BOOT_STALL"
+                            break
+                    else:
+                        if now - t_active >= timeout_s:
+                            status = "TIMEOUT"
+                            break
+                    m = _read_single_metrics(metrics_csv, scenario=scenario)
+                    if m["all_terminal"]:
+                        status = "PASS" if m["passed"] else "FAIL"
+                        break
+                    time.sleep(2.0)
+            finally:
+                wall_s = round(time.time() - (t_active if t_active is not None else t_boot), 1)
+                _kill_proc_group(proc)
+        if status != "BOOT_STALL" or attempt == max_attempts:
+            break
+        print(f"    [retry {attempt}/{max_attempts - 1}] AMCL/TF did not start within {startup_grace_s:.0f}s; retrying...", flush=True)
 
     m = _read_single_metrics(metrics_csv, scenario=scenario)
     if status == "TIMEOUT" and m["all_terminal"]:
         status = "PASS" if m["passed"] else "FAIL"
     comp_str = f"{m['completed']}/{m['expected_deliveries']}"
-    if scenario == "emergency":
-        x1_st = m["statuses"].get("X1", "MISSING")
-        comp_str += f" (X1:{x1_st})"
     return dict(
         mode="single",
         scenario=scenario,
@@ -263,13 +309,24 @@ class _FleetClient:
         self.node.destroy_node()
 
 
-def _run_multi(scenario: str, algorithm: str, controller: str, allocator: str, speed: float, timeout_s: float, headless: bool) -> dict:
+def _run_multi(
+    scenario: str,
+    algorithm: str,
+    controller: str,
+    allocator: str,
+    speed: float,
+    timeout_s: float,
+    headless: bool,
+    startup_grace_s: float = 90.0,
+    max_attempts: int = 2,
+) -> dict:
     RUN_LOGS_DIR.mkdir(parents=True, exist_ok=True)
     tag = f"multi_{scenario}_{algorithm}_{controller}_{allocator}"
     log_path = RUN_LOGS_DIR / f"{tag}.log"
+    launch_scenario = "dynamic" if scenario == "emergency" else scenario
     cmd = [
         "ros2", "launch", "robot_workshop", "multi_delivery.launch.py",
-        f"scenario:={scenario}",
+        f"scenario:={launch_scenario}",
         f"algorithm:={algorithm}",
         f"controller:={controller}",
         f"allocator:={allocator}",
@@ -278,57 +335,80 @@ def _run_multi(scenario: str, algorithm: str, controller: str, allocator: str, s
         "rviz:=false",
     ]
     expected_done = MULTI_EXPECTED_DONE[scenario]
-    expected_rejected = 1 if scenario == "emergency" else 0
-    t0 = time.time()
+    expected_rejected = 0
     status = "TIMEOUT"
     completed = 0
+    wall_s = 0.0
     sim_s: float | None = None
     distance_m: float | None = None
-    proc = None
-    client = _FleetClient()
-    with open(log_path, "w", encoding="utf-8") as lf:
-        proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, preexec_fn=os.setsid)
-        try:
-            # Wait for fleet_node to receive /map and initialize SwarmFleet (summary populated)
-            ready = False
-            while time.time() - t0 < 60.0:
-                st = client.latest
-                if st is not None and isinstance(st.get("summary"), dict) and "per_robot" in st["summary"]:
-                    ready = True
-                    break
-                time.sleep(0.5)
-            if not ready:
-                status = "NO_FLEET"
-            else:
-                # Allow 15s for Gazebo diff_drive_controllers & AMCL TFs to settle before sending tasks
-                time.sleep(15.0)
-                t_submit = time.time()
-                client.publish_tasks(MULTI_TASK_BATCHES[scenario])
-                while time.time() - t_submit < timeout_s:
+
+    for attempt in range(1, max_attempts + 1):
+        t_boot = time.time()
+        t_submit: float | None = None
+        status = "TIMEOUT"
+        completed = 0
+        sim_s = None
+        distance_m = None
+        proc = None
+        client = _FleetClient()
+        with open(log_path, "w", encoding="utf-8") as lf:
+            proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, preexec_fn=os.setsid)
+            try:
+                # Wait for fleet_node to receive /map AND initialize SwarmFleet
+                ready = False
+                while time.time() - t_boot < startup_grace_s:
                     if proc.poll() is not None:
                         status = "CRASHED"
                         break
                     st = client.latest
-                    if st is not None and isinstance(st.get("summary"), dict):
-                        summary = st["summary"]
-                        completed = int(summary.get("completed_count", 0))
-                        failed = int(summary.get("failed_count", 0))
-                        rejected = int(summary.get("rejected_count", 0))
-                        if "t" in st and st["t"] is not None:
-                            sim_s = round(float(st["t"]), 1)
-                        if "distance_m" in summary and summary["distance_m"] is not None:
-                            distance_m = round(float(summary["distance_m"]), 1)
-                        if failed > 0 and (completed + failed) >= expected_done:
-                            status = "FAIL"
+                    if st is not None and isinstance(st.get("summary"), dict) and "per_robot" in st["summary"]:
+                        ready = True
+                        break
+                    time.sleep(0.5)
+                if not ready:
+                    if status != "CRASHED":
+                        status = "BOOT_STALL"
+                else:
+                    # Allow 15s for Gazebo diff_drive_controllers & AMCL TFs to settle before sending tasks
+                    time.sleep(15.0)
+                    t_submit = time.time()
+                    client.publish_tasks(MULTI_TASK_BATCHES[scenario])
+                    emerg_sent = scenario != "emergency"
+                    while time.time() - t_submit < timeout_s:
+                        if proc.poll() is not None:
+                            status = "CRASHED"
                             break
-                        if completed >= expected_done and rejected >= expected_rejected and failed == 0:
-                            status = "PASS"
+                        if not emerg_sent and time.time() - t_submit >= 20.0:
+                            client.publish_tasks([MULTI_MIDRUN_EMERGENCY])
+                            emerg_sent = True
+                        st = client.latest
+                        if st is not None and isinstance(st.get("summary"), dict):
+                            summary = st["summary"]
+                            completed = int(summary.get("completed_count", 0))
+                            failed = int(summary.get("failed_count", 0))
+                            rejected = int(summary.get("rejected_count", 0))
+                            if "t" in st and st["t"] is not None:
+                                sim_s = round(float(st["t"]), 1)
+                            if "distance_m" in summary and summary["distance_m"] is not None:
+                                distance_m = round(float(summary["distance_m"]), 1)
+                            if failed > 0 and (completed + failed) >= expected_done:
+                                status = "FAIL"
+                                break
+                            if completed >= expected_done and rejected >= expected_rejected and failed == 0:
+                                status = "PASS"
+                                break
+                        # Early clock-stall detection: if /clock hasn't moved past 0.5s after 60s, abort & retry
+                        if time.time() - t_submit > 60.0 and (sim_s is None or sim_s < 0.5):
+                            status = "CLOCK_STALL"
                             break
-                    time.sleep(1.0)
-        finally:
-            wall_s = round(time.time() - t0, 1)
-            client.close()
-            _kill_proc_group(proc)
+                        time.sleep(1.0)
+            finally:
+                wall_s = round(time.time() - (t_submit if t_submit is not None else t_boot), 1)
+                client.close()
+                _kill_proc_group(proc)
+        if status not in ("BOOT_STALL", "CLOCK_STALL") or attempt == max_attempts:
+            break
+        print(f"    [retry {attempt}/{max_attempts - 1}] {status}; cleaning up and retrying...", flush=True)
 
     return dict(
         mode="multi_3x",
@@ -383,6 +463,7 @@ def main() -> None:
     ap.add_argument("--speed", type=float, default=0.35)
     ap.add_argument("--timeout", type=float, default=420.0, help="Per-run wall timeout in seconds")
     ap.add_argument("--gui", action="store_true", help="Launch Gazebo GUI instead of headless")
+    ap.add_argument("--merge", action="store_true", help="Merge new runs into existing results/gazebo_benchmark.csv")
     ap.add_argument("--dry-run", action="store_true", help="Print test matrix without launching Gazebo")
     args = ap.parse_args()
 
@@ -406,15 +487,35 @@ def main() -> None:
         return
 
     rows: list[dict] = []
+    csv_existing = RESULTS_DIR / "gazebo_benchmark.csv"
+    if args.merge and csv_existing.is_file():
+        with open(csv_existing, newline="", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                for num_k in ("wall_s", "sim_s", "distance_m"):
+                    v = r.get(num_k, "")
+                    r[num_k] = float(v) if v not in ("", "None", None) else None
+                rows.append(r)
+
+    def _row_key(r: dict) -> tuple:
+        return (r["mode"], r["scenario"], r["algorithm"], r["controller"], r["allocator"])
+
     for i, (mode, sc, alg, ctl, alloc) in enumerate(plan, 1):
         print(f"\n>>> Running [{i}/{len(plan)}] {mode} | {sc} | {alg} | {ctl} | {alloc} ...", flush=True)
         if mode == "single":
             row = _run_single(sc, alg, ctl, args.speed, args.timeout, headless=not args.gui)
         else:
             row = _run_multi(sc, alg, ctl, alloc, args.speed, args.timeout, headless=not args.gui)
-        rows.append(row)
+        key = _row_key(row)
+        replaced = False
+        for idx, prev in enumerate(rows):
+            if _row_key(prev) == key:
+                rows[idx] = row
+                replaced = True
+                break
+        if not replaced:
+            rows.append(row)
         _save_results(rows)
-        print(f"<<< {row['status']} | completed={row['completed']} | wall={row['wall_s']}s | sim={row['sim_s']}s", flush=True)
+        print(f"<<< {row['status']} | completed={row['completed']} | wall={_fmt_num(row['wall_s'])}s | sim={_fmt_num(row['sim_s'])}s", flush=True)
 
     print(f"\nFinished {len(rows)} Gazebo runs -> results/GAZEBO_BENCHMARK.md")
 

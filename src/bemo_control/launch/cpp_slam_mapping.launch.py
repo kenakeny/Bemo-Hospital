@@ -1,4 +1,4 @@
-"""Launch the hospital, Pure-C/rclcpp BEMO SLAM node, and automatic measurement collection."""
+"""Launch the hospital, C++17/rclcpp BEMO SLAM node, and automatic measurement collection."""
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, TimerAction
@@ -22,7 +22,7 @@ def generate_launch_description():
     slam = Node(
         package="bemo_control",
         executable="bemo_slam_node",
-        name="bemo_c_slam",
+        name="bemo_cpp_slam",
         output="screen",
         parameters=[{
             "use_sim_time": use_sim_time,

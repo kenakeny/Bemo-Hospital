@@ -1,13 +1,14 @@
-"""Python reference 2D Environment Mapping & Correlative Scan-Matching SLAM + C11 ctypes bridge.
+"""Python reference 2D Environment Mapping & Correlative Scan-Matching SLAM + C++17 ctypes bridge.
 
 Provides:
 1. ``PySlam`` — Pure-Python + NumPy 1-to-1 reference implementation of the exact algorithm in
-   ``src/bemo_control/c_slam/bemo_slam.c``:
+   ``src/bemo_control/cpp_slam/bemo_slam.cpp``:
    - Log-odds 2D occupancy grid with Bresenham raycasting
    - Two-stage coarse-to-fine 2D correlative scan matching (odometry drift correction)
    - OccupancyGrid int8 export, binary thresholding, despeckle, circular inflation, and metrics
-2. ``CSlamBridge`` — Zero-overhead ``ctypes`` interface to the compiled C11 shared library
-   (``libbemo_slam.so`` on Linux / ``bemo_slam.dll`` on Windows) with identical API.
+2. ``CSlamBridge`` — Zero-overhead ``ctypes`` interface to the compiled C++17 shared library
+   (``cpp_slam/bemo_slam.cpp`` exposed via ``extern "C"`` ABI as ``libbemo_slam.so`` on Linux /
+   ``bemo_slam.dll`` on Windows) with identical API.
 """
 
 from __future__ import annotations
@@ -318,7 +319,7 @@ class PySlam:
         )
 
 
-# ===================================================================== C11 ctypes bridge
+# ===================================================================== C++17 extern "C" ctypes bridge
 class _CBemoSlamConfig(ctypes.Structure):
     _fields_ = [
         ("width", ctypes.c_int32),
@@ -381,9 +382,10 @@ def find_c_slam_library() -> Path | None:
     here = Path(__file__).resolve()
     for parent in here.parents:
         for rel in (
-            Path("build/c_slam"),
+            Path("build/cpp_slam"),
             Path("install/bemo_control/lib"),
             Path("build/bemo_control"),
+            Path("build/c_slam"),
         ):
             for name in names:
                 cand = parent / rel / name
@@ -437,16 +439,16 @@ def _bind_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
 
 
 class CSlamBridge:
-    """ctypes wrapper around the pure C11 BEMO Environment Mapping & SLAM library."""
+    """ctypes wrapper around the C++17 (cpp_slam/bemo_slam.cpp, extern "C" ABI) BEMO Mapping & SLAM library."""
 
     def __init__(self, cfg: SlamConfig, lib_path: str | Path | None = None) -> None:
         resolved = Path(lib_path) if lib_path else find_c_slam_library()
         if resolved is None or not resolved.is_file():
             raise FileNotFoundError(
-                "Compiled C SLAM library not found. Build with:\n"
+                "Compiled C++17 SLAM library not found. Build with:\n"
                 "  WSL/Linux: colcon build --packages-select bemo_control\n"
-                "  Windows:   gcc -O3 -std=c11 -shared -o build/c_slam/bemo_slam.dll "
-                "src/bemo_control/c_slam/bemo_slam.c -lm"
+                "  Windows:   g++ -O3 -std=c++17 -shared -o build/cpp_slam/bemo_slam.dll "
+                "src/bemo_control/cpp_slam/bemo_slam.cpp"
             )
         self.lib_path = resolved
         self._lib = _bind_lib(ctypes.CDLL(str(resolved)))
