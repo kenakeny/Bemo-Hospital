@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from .hospital_nav_core import find_place
+from .hospital_nav_core import DEFAULT_ALGORITHM, find_place
 from .motion import ROBOT, Pose
 from .restricted_zones import access_denial, zone_for_place
 from .scenario_core import MissionController, Scan
@@ -849,7 +849,7 @@ class SwarmFleet:
         self.dock_poses = {rid: base_docks[rid] for rid in self.robot_ids}
 
         kwargs = dict(controller_kwargs or {})
-        kwargs.setdefault("algorithm", "astar")
+        kwargs.setdefault("algorithm", DEFAULT_ALGORITHM)
         kwargs.setdefault("speed", 0.35)
         self.speed = float(kwargs["speed"])
         self.scheduler = scheduler or make_scheduler(allocator, nominal_speed=self.speed)

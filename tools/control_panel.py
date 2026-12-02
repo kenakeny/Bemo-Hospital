@@ -10,7 +10,7 @@ The simulation runs ONLY in Gazebo.  This page draws no map and simulates nothin
 control that you place next to the Gazebo window.  It can
 
   * start / stop Gazebo with a scenario   static | dynamic | emergency  (+ N random fixed obstacles)
-  * choose the algorithm               dijkstra | astar
+  * choose the algorithm               astar8 | astar | dijkstra
   * choose the controller              pursuit | pid | ddqn | ppo
     (Pure Pursuit, PID, Double DQN, or PPO)
   * change BEMO's speed while it drives
@@ -51,7 +51,7 @@ from robot_workshop.restricted_zones import (RESTRICTED_ZONES, has_access,   # n
 from robot_workshop.scenarios import SCENARIO_TASKS                     # noqa: E402
 
 PANEL_SCENARIOS = ("static", "dynamic", "emergency_reroute")
-ALGORITHMS = ("dijkstra", "astar")
+ALGORITHMS = ("astar8", "astar", "dijkstra")
 CONTROLLERS = ("pursuit", "pid", "ddqn", "ppo")
 AUTH_LEVELS = (0, 1, 2, 3)     # 1 ordinary, 2 +ICU, 3 +Operating Theatre, 0 = unrestricted override
 SPEED_MIN, SPEED_MAX = 0.05, 1.00
@@ -238,7 +238,7 @@ class Panel:
             return {"ok": False, "error": self.error}
         if action == "start":
             seed = int(body.get("seed") or 0) or random.randrange(1, 10**6)
-            cfg = dict(scenario=body.get("scenario", "static"), algorithm=body.get("algorithm", "dijkstra"),
+            cfg = dict(scenario=body.get("scenario", "static"), algorithm=body.get("algorithm", "astar8"),
                        controller=body.get("controller", "pursuit"),
                        speed=max(SPEED_MIN, min(SPEED_MAX, float(body.get("speed", 0.35)))),
                        obstacles=max(0, min(MAX_OBSTACLES, int(body.get("obstacles", 6)))), seed=seed)

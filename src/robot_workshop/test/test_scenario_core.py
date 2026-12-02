@@ -2,6 +2,7 @@
 import math
 import os
 import sys
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
@@ -11,8 +12,8 @@ from robot_workshop.hospital_nav_core import despeckle, plan_route
 from robot_workshop.motion import ROBOT, Pose
 from robot_workshop.restricted_zones import RESTRICTED_ZONES
 from robot_workshop.scenario_core import (DynamicLayer, MissionController, Scan,
-                                          first_conflict, scan_is_valid,
-                                          scan_points_map)
+                                          first_conflict, scan_from_msg,
+                                          scan_is_valid, scan_points_map)
 
 
 def room_map():
@@ -163,6 +164,54 @@ class SafetyRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(ROBOT.max_linear_velocity, 1.10)
         self.assertAlmostEqual(ROBOT.min_linear_velocity, -0.30)
         self.assertAlmostEqual(ROBOT.max_angular_velocity, 1.80)
+
+    def test_scan_from_msg_uses_header_stamp_and_zero_fallback(self):
+        def make_msg(sec, nanosec):
+            return SimpleNamespace(
+                header=SimpleNamespace(stamp=SimpleNamespace(sec=sec, nanosec=nanosec)),
+                angle_min=-1.0, angle_increment=0.1, range_min=0.12, range_max=10.0,
+                ranges=[2.0] * 21,
+            )
+
+        stamped = scan_from_msg(make_msg(10, 500_000_000))
+        self.assertAlmostEqual(stamped.stamp, 10.5)
+        self.assertTrue(scan_is_valid(stamped, now=10.8, max_age_s=0.6))
+        self.assertFalse(scan_is_valid(stamped, now=12.0, max_age_s=0.6))
+
+        zero = scan_from_msg(make_msg(0, 0))
+        self.assertIsNone(zero.stamp)
+        self.assertTrue(scan_is_valid(zero, now=12.0, max_age_s=0.6))
+
+    def test_no_route_ghost_wall_flush_runs_once_per_episode(self):
+        grid, info = room_map()
+        grid[:, 36:40] = 100  # permanent wall across room so route to Pharmacy is blocked
+        mc = MissionController(grid, info)
+        mc.submit(dict(id="t1", destination="Pharmacy", priority=1), 0.0)
+        pose = Pose(0.0, 0.0, 0.0)
+
+        mc.step(0.0, pose, _clear_scan(stamp=0.0))
+        self.assertEqual(mc.no_route_since, 0.0)
+        # Put a persistent cell behind the robot so ray-clearing and TTL leave it untouched.
+        mc.layer.cells[(-5, 0)] = [0.0, 10.0]
+
+        mc.step(8.0, pose, _clear_scan(stamp=8.0))
+        self.assertIn((-5, 0), mc.layer.cells)  # waited < 10 s: not flushed yet
+
+        mc.step(10.0, pose, _clear_scan(stamp=10.0))
+        self.assertEqual(len(mc.layer.cells), 0)  # waited == 10 s: flushed once
+
+        # Re-inserted real obstacle must survive subsequent replan ticks in the same episode.
+        mc.layer.cells[(-5, 0)] = [10.0, 13.0]
+        mc.step(12.0, pose, _clear_scan(stamp=12.0))
+        self.assertIn((-5, 0), mc.layer.cells)
+        mc.step(14.0, pose, _clear_scan(stamp=14.0))
+        self.assertIn((-5, 0), mc.layer.cells)
+
+        # Once a route succeeds, the flush flag resets for any future episode.
+        mc.grid[:, 36:40] = 0
+        mc.step(16.0, pose, _clear_scan(stamp=16.0))
+        self.assertIsNone(mc.no_route_since)
+        self.assertFalse(mc._no_route_flushed)
 
     def test_scan_validation_rejects_missing_stale_nan_zero_accepts_posinf(self):
         angles = np.linspace(-2.0, 2.0, 20)

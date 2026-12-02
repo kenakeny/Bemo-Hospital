@@ -27,11 +27,13 @@ SCENARIO_TASKS = {
     # tools/run_scenarios.py --emergency-at, or by scenario_runner -p emergency_at_s:=30).
     "emergency_reroute": [
         (0, dict(id="M1", pickup="Pharmacy", destination="Laboratory", priority=1))],
+    # three routine tasks; at 20 s an urgent ICU order (ICU needs level 2) arrives while R1 is
+    # under way: BEMO reroutes to it, then resumes R1.  Corridor blocked by two stretchers.
     "emergency": [
         (0, dict(id="R1", pickup="Pharmacy", destination="Laboratory", priority=1)),
         (0, dict(id="R2", pickup="Reception", destination="Ward", priority=1)),
-        (5, dict(id="X1", destination="Operating_Theatre", priority=3, authorization=1)),  # denied
-        (25, dict(id="U1", pickup="Emergency", destination="ICU", priority=5, authorization=2))],
+        (0, dict(id="R3", pickup="Laboratory", destination="Reception", priority=1)),
+        (20, dict(id="U1", pickup="Emergency", destination="ICU", priority=5, authorization=2))],
 }
 
 # two stretchers across the corridor (world metres): centre x, centre y, size x, size y

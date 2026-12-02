@@ -160,7 +160,7 @@ def generate_launch_description() -> LaunchDescription:
             default_value=PathJoinSubstitution([bemo_share, "maps", "hospital_map.yaml"]),
             description="Absolute path to the saved hospital map YAML file",
         ),
-        DeclareLaunchArgument("algorithm", default_value="astar", choices=["astar", "dijkstra", "astar8", "dijkstra8"]),
+        DeclareLaunchArgument("algorithm", default_value="astar8", choices=["astar", "dijkstra", "astar8", "dijkstra8"]),
         DeclareLaunchArgument("controller", default_value="pursuit", choices=["pursuit", "pid", "ddqn", "ppo"]),
         DeclareLaunchArgument("speed", default_value="0.35"),
         DeclareLaunchArgument("allocator", default_value="pso", choices=["pso", "priority_distance"]),

@@ -22,13 +22,15 @@ for p in (os.path.join(ROOT, "src", "robot_workshop"), os.path.join(ROOT, "src",
 
 import run_scenarios as rs  # noqa: E402
 from robot_workshop.controllers import find_lookahead  # noqa: E402
-from robot_workshop.hospital_nav_core import PLACES, plan_route  # noqa: E402
-from robot_workshop.motion import Pose, step as motion_step  # noqa: E402
+from robot_workshop.hospital_nav_core import DEFAULT_ALGORITHM, PLACES, plan_route  # noqa: E402
+from robot_workshop.motion import Pose, slew, step as motion_step  # noqa: E402
 from robot_workshop.rl_policy import (  # noqa: E402
     FRONT_FOV,
     MAX_LIDAR_RANGE,
     OBS_DIM,
     REAR_FOV,
+    RL_LOOKAHEAD,
+    RL_MAX_SPEED,
     build_observation,
 )
 from robot_workshop.scenario_core import LASER_X, REAR_LASER_X, Scan  # noqa: E402
@@ -41,9 +43,9 @@ class HospitalRLEnv:
 
     def __init__(
         self,
-        speed: float = 0.40,
+        speed: float = RL_MAX_SPEED,
         dt: float = 0.10,
-        lookahead: float = 0.60,
+        lookahead: float = RL_LOOKAHEAD,
         max_steps: int = 450,
         lidar_noise_std: float | None = None,
         seed: int = 42,
@@ -88,7 +90,7 @@ class HospitalRLEnv:
                     True,
                     authorization=1,
                     smooth=False,
-                    algorithm="astar",
+                    algorithm=DEFAULT_ALGORITHM,
                 )
                 if res["ok"] and len(res["path_xy"]) >= 5:
                     path = np.asarray(res["path_xy"], dtype=np.float64)
@@ -107,6 +109,8 @@ class HospitalRLEnv:
         self.t = 0.0
         self.step_count = 0
         self.prev_v = 0.0
+        self.cur_v = 0.0
+        self.cur_w = 0.0
         self.prev_rem_dist = 0.0
         self.last_rear_ok = True
 
@@ -195,17 +199,20 @@ class HospitalRLEnv:
 
         self.step_count = 0
         self.prev_v = 0.0
+        self.cur_v = 0.0
+        self.cur_w = 0.0
         self.prev_rem_dist = self._remaining_distance(self.pose, self.index)
         obs, _ = self._observe()
         return obs
 
     def step(self, v: float, w: float) -> tuple[np.ndarray, float, bool, dict]:
-        # Two 0.05 s physics sub-steps per 0.10 s RL decision (matches Gazebo 20 Hz dynamics)
+        # Two 0.05 s physics sub-steps per 0.10 s RL decision (matches Gazebo 20 Hz + delivery_manager slew)
         sub_dt = 0.5 * self.dt
         min_clear = float("inf")
         collided = False
         for _ in range(2):
-            self.pose = motion_step(self.pose, v, w, sub_dt)
+            self.cur_v, self.cur_w = slew(self.cur_v, self.cur_w, v, w, sub_dt)
+            self.pose = motion_step(self.pose, self.cur_v, self.cur_w, sub_dt)
             self.t += sub_dt
             c = float(self.world.clearance(self.t, self.pose))
             if c < min_clear:

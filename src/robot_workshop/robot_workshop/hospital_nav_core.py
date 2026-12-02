@@ -24,6 +24,7 @@ from .grid_tools import (grid_to_world, inflate, to_binary_obstacle_map,
 from .motion import Pose
 from .path_tools import (clearance_penalty, line_is_free, resample, search8, shorten_path)
 from .restricted_zones import apply_restricted_zones
+from .rl_policy import RL_LOOKAHEAD, RL_MAX_SPEED, RLPolicyController
 
 # Department positions in the SLAM map frame, in metres. The SLAM map starts
 # where BEMO starts (the dock), which is (1.5, 7.0) in the Gazebo world, so map = world - (1.5, 7.0).
@@ -80,6 +81,7 @@ def nearest_free(blocked, cell, max_cells, walls=None):
 
 
 ALGORITHMS = ("astar", "dijkstra", "astar8", "dijkstra8")
+DEFAULT_ALGORITHM = "astar8"   # 8-connected A*: shortest and fastest for pursuit, DDQN and PPO; RL is trained on its routes
 
 
 _DISCS = {}
@@ -263,11 +265,14 @@ class Navigator:
         self.goal = None
         self.in_fallback = False
         self.fallback_for = 0.0
+        self._rl_hold = 0
+        self._rl_vw = (0.0, 0.0)
         if controller == "pid":
             self.controller = make_heading_controller(speed=speed)
         elif controller in ("ddqn", "ppo"):
-            from .rl_policy import RLPolicyController
-            self.controller = RLPolicyController(controller, speed=speed, model_path=rl_model_path)
+            self.controller = RLPolicyController(
+                controller, speed=min(speed, RL_MAX_SPEED), model_path=rl_model_path
+            )
         else:
             self.controller = make_pure_pursuit(lookahead=lookahead, speed=speed,
                                                 turn_gain=self.TURN_GAIN)
@@ -292,7 +297,8 @@ class Navigator:
         if self.mode == "pid":
             self.controller = make_heading_controller(speed=self.speed)
         elif self.mode in ("ddqn", "ppo"):
-            self.controller.speed = self.speed
+            self.controller.speed = min(self.speed, RL_MAX_SPEED)
+            self._rl_hold = 0
         else:
             self.controller = make_pure_pursuit(lookahead=self.lookahead, speed=self.speed,
                                                 turn_gain=self.TURN_GAIN)
@@ -304,6 +310,7 @@ class Navigator:
         self.blocked_for = 0.0
         self.best_index, self.stall_for = 0, 0.0
         self.fallback_for, self.in_fallback = 0.0, False
+        self._rl_hold, self._rl_vw = 0, (0.0, 0.0)
 
     def step(self, pose, front_min=None, scan=None, rear_scan=None, rear_ok=False):
         """One control cycle. Returns (v, w, status)."""
@@ -313,7 +320,8 @@ class Navigator:
             v, w, self.index = self.controller(pose, self.path, self.index)
             w = max(-self.max_angular, min(self.max_angular, w))
         elif self.mode in ("ddqn", "ppo"):
-            target, self.index = find_lookahead(self.path, pose, self.lookahead, self.index)
+            la = self.lookahead if self.fallback_for > 0.0 else RL_LOOKAHEAD
+            target, self.index = find_lookahead(self.path, pose, la, self.index)
             if self.index > self.best_index:
                 self.best_index, self.stall_for = self.index, 0.0
             else:
@@ -323,11 +331,19 @@ class Navigator:
             self.in_fallback = self.fallback_for > 0.0
             if self.in_fallback:
                 self.fallback_for -= self.dt
+                self._rl_hold = 0
                 pursuit = make_pure_pursuit(self.lookahead, self.speed, turn_gain=self.TURN_GAIN)
                 v, w, self.index = pursuit(pose, self.path, self.index)
                 w_lim = self.max_angular
             else:
-                v, w = self.controller(pose, target, scan, rear_scan=rear_scan, rear_ok=rear_ok)
+                # shortcut: fixed 2-tick hold assumes 20 Hz control (dt=0.05 s); derive from dt if rate changes
+                if self._rl_hold > 0:
+                    v, w = self._rl_vw
+                    self._rl_hold -= 1
+                else:
+                    v, w = self.controller(pose, target, scan, rear_scan=rear_scan, rear_ok=rear_ok)
+                    self._rl_vw = (v, w)
+                    self._rl_hold = 1
                 w_lim = max(self.max_angular, 1.5)
             w = max(-w_lim, min(w_lim, w))
         else:

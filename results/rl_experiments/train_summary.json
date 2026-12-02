@@ -1,0 +1,43 @@
+{
+  "device": "cpu",
+  "cuda_available": true,
+  "wall_total_s": 883.2,
+  "results": {
+    "ddqn": {
+      "name": "ddqn_24sector",
+      "algo": "ddqn",
+      "path": "C:\\Users\\user\\ros\\student_ws\\results\\rl_experiments\\ddqn_24sector.npz",
+      "wall_s": 664.8,
+      "val_opt": {
+        "succ_pct": 80.0,
+        "col_pct": 20.0,
+        "mean_ret": 57.31,
+        "score": 75.73
+      },
+      "val_hold": {
+        "succ_pct": 76.7,
+        "col_pct": 23.3,
+        "mean_ret": 53.02,
+        "score": 70.3
+      }
+    },
+    "ppo": {
+      "name": "ppo_24sector",
+      "algo": "ppo",
+      "path": "C:\\Users\\user\\ros\\student_ws\\results\\rl_experiments\\ppo_24sector.npz",
+      "wall_s": 878.1,
+      "val_opt": {
+        "succ_pct": 83.3,
+        "col_pct": 16.7,
+        "mean_ret": 61.58,
+        "score": 81.16
+      },
+      "val_hold": {
+        "succ_pct": 73.3,
+        "col_pct": 26.7,
+        "mean_ret": 48.94,
+        "score": 64.89
+      }
+    }
+  }
+}

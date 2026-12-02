@@ -1,4 +1,4 @@
 task,priority,authorization,pickup,destination,status,t_submit,t_start,t_end,distance_m,replans,wait_s,preemptions,planned_m,expanded,plan_ms,plans,static_replans,last_static_t
-S1,2,1,Pharmacy,Ward,COMPLETED,33.0,33.05,66.55,9.23,0,0.0,0,11.3,4356,9.34,3,,
-S2,1,1,Laboratory,Reception,COMPLETED,33.02,67.55,127.25,16.09,0,0.0,0,18.5,11677,49.34,4,,
-S3,1,1,Pharmacy,Emergency,COMPLETED,33.03,128.25,216.45,25.29,4,0.0,0,63.65,73088,179.92,12,1,183.45
+S1,2,1,Pharmacy,Ward,COMPLETED,31.5,31.56,82.45,10.63,4,4.85,0,65.9,271493,793.55,15,1,64.25
+S2,1,1,Laboratory,Reception,COMPLETED,31.52,83.45,161.05,17.69,4,7.2,0,54.25,64638,161.46,12,1,136.65
+S3,1,1,Pharmacy,Emergency,COMPLETED,31.54,162.05,288.2,32.97,9,8.4,0,99.3,111678,326.7,22,1,222.65

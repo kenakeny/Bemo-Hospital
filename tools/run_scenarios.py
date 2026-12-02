@@ -33,7 +33,7 @@ import offline_nav_check as onc                                         # noqa: 
 from hospital_obstacles import agent_model                              # noqa: E402
 from robot_workshop.grid_tools import GridInfo                          # noqa: E402
 from robot_workshop.hospital_nav_core import PLACES, plan_route        # noqa: E402
-from robot_workshop.motion import ROBOT, Pose, step                    # noqa: E402
+from robot_workshop.motion import ROBOT, Pose, slew, step              # noqa: E402
 from robot_workshop.scenario_core import MissionController, Scan      # noqa: E402
 
 MAP_YAML = os.path.join(ROOT, "src", "bemo_control", "maps", "hospital_map.yaml")
@@ -46,6 +46,7 @@ SCAN_EVERY = 4                      # 5 Hz LiDAR
 CONTROLLER = "pursuit"
 ALGORITHMS = ("astar", "dijkstra", "astar8")
 
+EMERGENCY_AT_S = 20   # s after start: R1 has its item (picked ~10 s) and is driving to the Laboratory
 EMERGENCY = dict(id="E1", destination="Ward", priority=5, authorization=1, payload="emergency supplies")
 
 # blocked corridor (emergency): two stretchers across the corridor, map frame (x0, y0, x1, y1)
@@ -72,8 +73,9 @@ SCENARIOS = {
     "emergency": dict(agents="dynamic", blocker=True, tasks=[
         (0, dict(id="R1", pickup="Pharmacy", destination="Laboratory", priority=1)),
         (0, dict(id="R2", pickup="Reception", destination="Ward", priority=1)),
-        (5, dict(id="X1", destination="Operating_Theatre", priority=3, authorization=1)),   # denied
-        (25, dict(id="U1", pickup="Emergency", destination="ICU", priority=5, authorization=2))]),
+        (0, dict(id="R3", pickup="Laboratory", destination="Reception", priority=1)),
+        # urgent ICU order (ICU needs level 2) while R1 is under way: BEMO reroutes, then resumes R1
+        (EMERGENCY_AT_S, dict(id="U1", pickup="Emergency", destination="ICU", priority=5, authorization=2))]),
 }
 
 
@@ -197,7 +199,7 @@ def run(scenario, algorithm, speed=0.30, t_max=1500.0, png_dir=None, controller=
     grid, info = read_map(MAP_YAML)
     world = World(scenario)
     mc = MissionController(grid, info, algorithm=algorithm, speed=speed, dt=DT,
-                           controller=controller)
+                           controller=controller, smooth=False)   # raw routes, as the live node and RL env
     tasks = list(SCENARIOS[scenario]["tasks"])
     if scenario == "emergency_reroute" and emergency_at is not None:
         tasks.append((emergency_at, dict(EMERGENCY)))    # fixed-time emergency
@@ -207,6 +209,7 @@ def run(scenario, algorithm, speed=0.30, t_max=1500.0, png_dir=None, controller=
     auto_emergency = scenario == "emergency_reroute" and emergency_at is None
     picked_t = None
     pose, t, k = Pose(0.0, 0.0, 0.0), 0.0, 0
+    cmd_v, cmd_w = 0.0, 0.0
     scan = None
     rear_scan = None
     traj, col_steps, near_steps, min_clear, zone_steps = [], 0, 0, 9.9, 0
@@ -235,7 +238,8 @@ def run(scenario, algorithm, speed=0.30, t_max=1500.0, png_dir=None, controller=
             if picked_t is not None and t >= picked_t + 5.0:
                 mc.submit(dict(EMERGENCY), t)
                 auto_emergency, n_tasks = False, n_tasks + 1
-        pose = step(pose, v, w, DT)
+        cmd_v, cmd_w = slew(cmd_v, cmd_w, v, w, DT)       # same limiter as the live delivery_manager
+        pose = step(pose, cmd_v, cmd_w, DT)
         c = world.clearance(t, pose)
         min_clear = min(min_clear, c)
         kind = world.contact_kind(t, pose) if c < ROBOT_R else None
@@ -348,9 +352,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scenario", choices=list(SCENARIOS) + ["all"], default="all")
     ap.add_argument("--algorithm", choices=list(ALGORITHMS) + ["all"], default="all")
-    ap.add_argument("--speed", type=float, default=0.30)
+    ap.add_argument("--speed", type=float, default=0.35)
     ap.add_argument("--out", default=os.path.join(ROOT, "results"))
-    ap.add_argument("--controller", choices=["pursuit", "pid"], default="pursuit")
+    ap.add_argument("--controller", choices=["pursuit", "pid", "ddqn", "ppo"], default="pursuit")
     ap.add_argument("--emergency-at", type=float, default=None,
                     help="emergency_reroute: fixed second for the emergency at c (Ward); default = 5 s after the pickup at a")
     ap.add_argument("--benchmark-only", action="store_true")

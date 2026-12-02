@@ -12,6 +12,8 @@ from robot_workshop.motion import Pose
 from robot_workshop.rl_policy import (
     NUM_DDQN_ACTIONS,
     OBS_DIM,
+    RL_LOOKAHEAD,
+    RL_MAX_SPEED,
     RLPolicyController,
     build_observation,
     ddqn_action_to_vw,
@@ -152,22 +154,22 @@ def test_gazebo_benchmark_single_eval_outcomes_and_timing(monkeypatch, tmp_path)
     assert m2["sim_s"] == 130.0
     assert m2["distance_m"] == 37.0
 
-    # 3) Emergency scenario passes when R1, R2, U1 are COMPLETED and X1 is ACCESS_DENIED
+    # 3) Emergency scenario passes when R1, R2, R3 and the urgent U1 are all COMPLETED
     p3 = tmp_path / "emergency_pass.csv"
     with open(p3, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=["task", "status", "t_submit", "t_end", "distance_m"])
         w.writeheader()
         w.writerow({"task": "R1", "status": "COMPLETED", "t_submit": "0.0", "t_end": "80.0", "distance_m": "20.0"})
         w.writerow({"task": "R2", "status": "COMPLETED", "t_submit": "0.0", "t_end": "190.0", "distance_m": "25.0"})
-        w.writerow({"task": "X1", "status": "ACCESS_DENIED", "t_submit": "5.0", "t_end": "", "distance_m": "0.0"})
-        w.writerow({"task": "U1", "status": "COMPLETED", "t_submit": "25.0", "t_end": "120.0", "distance_m": "18.0"})
+        w.writerow({"task": "R3", "status": "COMPLETED", "t_submit": "0.0", "t_end": "160.0", "distance_m": "12.0"})
+        w.writerow({"task": "U1", "status": "COMPLETED", "t_submit": "20.0", "t_end": "120.0", "distance_m": "18.0"})
     m3 = gb._read_single_metrics(p3, scenario="emergency")
     assert m3["all_terminal"] is True
     assert m3["passed"] is True
-    assert m3["completed"] == 3
-    assert m3["expected_deliveries"] == 3
+    assert m3["completed"] == 4
+    assert m3["expected_deliveries"] == 4
     assert m3["sim_s"] == 190.0
-    assert m3["distance_m"] == 63.0
+    assert m3["distance_m"] == 75.0
 
 
 @pytest.mark.parametrize("algo,out_dim", [("ddqn", NUM_DDQN_ACTIONS), ("ppo", 2)])
@@ -186,9 +188,80 @@ def test_rl_controller_and_navigator_wiring(tmp_path, algo, out_dim):
     assert np.isfinite(v) and np.isfinite(w)
 
     # Safety shield must deterministically stop forward motion when front_min < stop_distance
+    assert Navigator(speed=0.60, controller=algo, rl_model_path=str(weights)).controller.speed == RL_MAX_SPEED
     nav.set_speed(0.50, stop_distance=0.60)
-    assert nav.controller.speed == 0.50
+    assert nav.controller.speed == RL_MAX_SPEED
     nav.controller = lambda *a, **kw: (0.40, 0.20)
     v_s, w_s, st_s = nav.step(Pose(0.0, 0.0, 0.0), front_min=0.20, scan=_dummy_scan(0.20), rear_scan=_dummy_scan(2.0), rear_ok=True)
     assert st_s == "waiting_blocked" and v_s == 0.0 and w_s == 0.0
     assert nav.stall_for == 0.0
+
+
+def test_navigator_rl_holds_action_for_two_ticks(tmp_path):
+    weights = tmp_path / "bemo_ddqn.npz"
+    _save_dummy_npz(weights, NUM_DDQN_ACTIONS)
+    path = np.array([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]])
+    nav = Navigator(speed=0.35, stop_distance=0.50, controller="ddqn", rl_model_path=str(weights))
+    nav.set_path(path)
+    calls = []
+
+    def fake_ctl(*a, **kw):
+        calls.append(len(calls) + 1)
+        return 0.1 * len(calls), 0.2 * len(calls)
+
+    nav.controller = fake_ctl
+    p, sc = Pose(0.0, 0.0, 0.0), _dummy_scan(2.0)
+    r0 = nav.step(p, front_min=2.0, scan=sc, rear_scan=sc, rear_ok=True)
+    r1 = nav.step(p, front_min=2.0, scan=sc, rear_scan=sc, rear_ok=True)
+    r2 = nav.step(p, front_min=2.0, scan=sc, rear_scan=sc, rear_ok=True)
+    r3 = nav.step(p, front_min=0.10, scan=sc, rear_scan=sc, rear_ok=True)  # front-stop runs on held tick
+    assert len(calls) == 2
+    assert r0[:2] == r1[:2] == (0.1, 0.2)
+    assert r2[:2] == (0.2, 0.4)
+    assert r3 == (0.0, 0.0, "waiting_blocked")
+
+    # set_path resets the 2-tick hold
+    nav.step(p, front_min=2.0, scan=sc, rear_scan=sc, rear_ok=True)  # call #3, sets hold=1
+    nav.set_path(path)
+    nav.step(p, front_min=2.0, scan=sc, rear_scan=sc, rear_ok=True)  # must query immediately -> call #4
+    assert len(calls) == 4
+
+    # leaving fallback resets the 2-tick hold
+    nav.fallback_for = nav.dt
+    nav.step(p, front_min=2.0, scan=sc, rear_scan=sc, rear_ok=True)  # fallback tick, no policy call
+    assert nav.in_fallback and len(calls) == 4
+    nav.step(p, front_min=2.0, scan=sc, rear_scan=sc, rear_ok=True)  # leaves fallback -> call #5
+    assert not nav.in_fallback and len(calls) == 5
+
+
+def test_rl_env_slew_limit_from_rest(monkeypatch):
+    _add_tools_to_syspath(monkeypatch)
+    from rl_env import HospitalRLEnv
+    from robot_workshop.motion import ACCEL_UP
+
+    env = HospitalRLEnv(max_steps=10, seed=7, lidar_noise_std=0.0)
+    env.reset(scenario_mode="static")
+    assert env.cur_v == 0.0 and env.cur_w == 0.0
+    x0, y0 = env.pose.x, env.pose.y
+    env.step(0.40, 0.0)
+    sub_dt = 0.5 * env.dt
+    max_dv = ACCEL_UP * sub_dt
+    assert math.isclose(env.cur_v, 2.0 * max_dv, abs_tol=1e-9)
+    assert math.hypot(env.pose.x - x0, env.pose.y - y0) <= (max_dv + 2.0 * max_dv) * sub_dt + 1e-9
+    assert env.prev_v == 0.40
+    env.reset(scenario_mode="static")
+    assert env.cur_v == 0.0 and env.cur_w == 0.0
+
+
+def test_navigator_rl_uses_fixed_lookahead(tmp_path):
+    weights = tmp_path / "bemo_ddqn.npz"
+    _save_dummy_npz(weights, NUM_DDQN_ACTIONS)
+    path = np.column_stack([np.linspace(0.0, 2.0, 41), np.zeros(41)])
+    sc = _dummy_scan(2.0)
+    for la in (0.25, 1.20):
+        nav = Navigator(speed=0.35, lookahead=la, controller="ddqn", rl_model_path=str(weights))
+        nav.set_path(path)
+        targets = []
+        nav.controller = lambda pose, target, *a, **kw: (targets.append(target), (0.2, 0.0))[1]
+        nav.step(Pose(0.0, 0.0, 0.0), front_min=2.0, scan=sc, rear_scan=sc, rear_ok=True)
+        assert math.isclose(float(targets[0][0]), RL_LOOKAHEAD, abs_tol=1e-6)

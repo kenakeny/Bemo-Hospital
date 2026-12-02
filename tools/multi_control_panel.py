@@ -30,7 +30,7 @@ from robot_workshop.restricted_zones import RESTRICTED_ZONES, has_access, zone_f
 from robot_workshop.swarm_core import ALLOCATORS, DEFAULT_ROBOT_IDS  # noqa: E402
 
 PANEL_SCENARIOS = ("static", "dynamic", "emergency_reroute")
-ALGORITHMS = ("dijkstra", "astar")
+ALGORITHMS = ("astar8", "astar", "dijkstra")
 CONTROLLERS = ("pursuit", "pid", "ddqn", "ppo")
 AUTH_LEVELS = (0, 1, 2, 3)
 SPEED_MIN, SPEED_MAX = 0.05, 1.00
@@ -282,7 +282,7 @@ class MultiRosBackend:
 
     def start_stack(self, body: dict) -> dict:
         scenario = body.get("scenario", "dynamic")
-        algorithm = body.get("algorithm", "astar")
+        algorithm = body.get("algorithm", "astar8")
         controller = body.get("controller", "pursuit")
         allocator = body.get("allocator", "pso")
         speed = max(SPEED_MIN, min(SPEED_MAX, float(body.get("speed", 0.35))))
@@ -605,7 +605,7 @@ const store = {
 let meta, running = false, speedTouched = 0, dest = 'Ward', lastHtml = {};
 const sel = {
   scenario: store.get('scenario', 'dynamic'),
-  algorithm: store.get('algorithm', 'astar'),
+  algorithm: store.get('algorithm', 'astar8'),
   controller: store.get('controller', 'pursuit'),
   allocator: store.get('allocator', 'pso'),
   rviz: store.get('rviz', 'true'),
@@ -700,7 +700,7 @@ async function init(){
   meta = await (await fetch('/api/meta')).json();
   if (meta.error){ $('#err').style.display = 'block'; $('#err').textContent = meta.error; }
   seg($('#sc'), meta.scenarios, 'scenario', {static:'Static', dynamic:'Dynamic', emergency_reroute:'Emergency'});
-  seg($('#alg'), meta.algorithms, 'algorithm', {dijkstra:'Dijkstra', astar:'A*'});
+  seg($('#alg'), meta.algorithms, 'algorithm', {astar8:'A* 8-dir', astar:'A* 4-dir', dijkstra:'Dijkstra'});
   seg($('#ctl'), meta.controllers, 'controller', {pursuit:'Pure Pursuit', pid:'PID', ddqn:'DDQN', ppo:'PPO'});
   seg($('#alc'), meta.allocators, 'allocator', {pso:'Discrete PSO', priority_distance:'Priority + Dist'});
   document.querySelectorAll('#rv button').forEach(b => b.onclick = () => { sel.rviz = b.dataset.v; store.set('rviz', sel.rviz); paint(); });

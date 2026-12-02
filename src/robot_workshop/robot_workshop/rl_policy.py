@@ -1,6 +1,6 @@
 """Pure-NumPy inference and shared observation builder for BEMO RL controllers (DDQN & PPO).
 
-Models are trained offline in PyTorch (tools/train_rl.py) and exported as tiny .npz
+Models are trained offline in PyTorch (results/rl_experiments/retrain_035/train_all.py) and exported as tiny .npz
 weight archives so live ROS 2 / Gazebo execution requires only NumPy (< 0.1 ms/tick).
 """
 
@@ -21,6 +21,8 @@ MAX_LIDAR_RANGE = 4.0
 MAX_WP_DIST = 2.0
 MAX_ANGULAR = 1.5
 MIN_REV_SPEED = -0.25
+RL_LOOKAHEAD = 0.60
+RL_MAX_SPEED = 0.35            # = the Gazebo / offline test speed (train and run at the same speed)
 
 # Discrete action menu for Double DQN: (v_frac, w_rad_s)
 # Indices 0..6 are preserved for backwards compatibility with 7-action baseline models;
@@ -160,7 +162,7 @@ class RLPolicyController:
         if not os.path.isfile(self.model_path):
             raise FileNotFoundError(
                 f"RL model weights not found at {self.model_path}. "
-                f"Train first with: python tools/train_rl.py --algo {algo}"
+                f"Train first with: python results/rl_experiments/retrain_035/train_all.py"
             )
         self.layers: list[tuple[np.ndarray, np.ndarray]] = []
         with np.load(self.model_path) as data:

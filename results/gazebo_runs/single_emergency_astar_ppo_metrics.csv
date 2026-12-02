@@ -1,4 +1,5 @@
-task,priority,authorization,pickup,destination,status,t_submit,t_start,t_end,distance_m,replans,wait_s,preemptions,planned_m,expanded,plan_ms,plans
-R1,1,1,Pharmacy,Laboratory,ACTIVE,32.5,32.55,,1.32,0,0.0,0,4.3,1340,4.17,2
-R2,1,1,Reception,Ward,QUEUED,32.52,,,0.0,0,0.0,0,0.0,0,0.0,0
-X1,3,1,,Operating_Theatre,ACCESS_DENIED,37.5,,,0.0,0,0.0,0,0.0,0,0.0,0
+task,priority,authorization,pickup,destination,status,t_submit,t_start,t_end,distance_m,replans,wait_s,preemptions,planned_m,expanded,plan_ms,plans,static_replans,last_static_t
+R1,1,1,Pharmacy,Laboratory,COMPLETED,32.0,83.6,143.55,18.6,1,0.0,1,33.05,35214,120.87,8,1,123.45
+R2,1,1,Reception,Ward,COMPLETED,32.02,144.55,265.85,33.14,5,11.7,0,68.75,78098,248.31,14,1,239.25
+R3,1,1,Laboratory,Reception,COMPLETED,32.03,266.85,391.35,36.41,8,7.45,0,114.6,204013,592.63,20,1,361.5
+U1,5,2,Emergency,ICU,COMPLETED,52.0,52.05,102.55,16.39,0,0.0,0,18.5,14581,55.08,4,,

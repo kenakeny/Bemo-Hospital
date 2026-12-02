@@ -85,7 +85,7 @@ MULTI_SCENARIOS: dict[str, dict[str, Any]] = {
         ],
     },
     "concurrent_emergency": {
-        "description": "5 routine + 2 mid-run emergencies (ICU/OT) + 1 unauthorized OT task + moving staff",
+        "description": "5 routine + 2 mid-run emergencies (ICU/OT) that reroute busy robots + moving staff",
         "agent_ids": [1, 2, 3],
         "tasks": [
             (0.0, dict(id="R1", pickup="Pharmacy", destination="Ward", priority=1, authorization=1)),
@@ -93,7 +93,6 @@ MULTI_SCENARIOS: dict[str, dict[str, Any]] = {
             (0.0, dict(id="R3", pickup="Pharmacy", destination="Emergency", priority=1, authorization=1)),
             (0.0, dict(id="R4", pickup="Reception", destination="Laboratory", priority=1, authorization=1)),
             (0.0, dict(id="R5", pickup="Ward", destination="Pharmacy", priority=1, authorization=1)),
-            (5.0, dict(id="X1", destination="Operating_Theatre", priority=3, authorization=1)),
             (20.0, dict(id="U1", pickup="Emergency", destination="ICU", priority=5, authorization=2)),
             (30.0, dict(id="U2", pickup="Laboratory", destination="Operating_Theatre", priority=5, authorization=3)),
         ],
@@ -190,7 +189,7 @@ class MultiRobotWorld:
 def run_fleet_scenario(
     scenario_name: str,
     num_robots: int = 3,
-    algorithm: str = "astar",
+    algorithm: str = "astar8",
     speed: float = 0.30,
     t_max: float = 1500.0,
     seed: int = 42,
@@ -429,7 +428,7 @@ def main() -> None:
         default=os.path.join(ROOT, "results", "MULTI_RESULTS.md"),
         help="Path to save Markdown benchmark report (default: results/MULTI_RESULTS.md)",
     )
-    parser.add_argument("--algorithm", choices=["astar", "dijkstra", "astar8"], default="astar")
+    parser.add_argument("--algorithm", choices=["astar", "dijkstra", "astar8"], default="astar8")
     parser.add_argument("--speed", type=float, default=0.30)
     parser.add_argument("--t-max", type=float, default=1500.0)
     parser.add_argument("--workers", type=int, default=0, help="Parallel worker processes (0 = auto)")

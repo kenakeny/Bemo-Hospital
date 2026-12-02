@@ -33,7 +33,7 @@ RESULTS_DIR = ROOT / "results"
 
 def _run_one(job: tuple[str, str]) -> dict:
     sc, ctl = job
-    res = rms.run_fleet_scenario(sc, num_robots=3, algorithm="astar", speed=0.35, t_max=1500.0, seed=42, controller=ctl)
+    res = rms.run_fleet_scenario(sc, num_robots=3, algorithm="astar8", speed=0.35, t_max=1500.0, seed=42, controller=ctl)
     total_col = round(res["peer_contact_s"] + res["static_contact_s"] + res["person_contact_s"], 2)
     tput = round(60.0 * res["completed"] / max(res["makespan_s"], 1e-6), 2)
     row = dict(

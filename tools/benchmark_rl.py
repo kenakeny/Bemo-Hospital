@@ -2,7 +2,7 @@
 """4-way controller comparison: Pure Pursuit vs. PID vs. Double DQN vs. PPO.
 
 Runs all 4 controllers through the exact same MissionController & hospital scenarios
-(static, dynamic, high_traffic) using A* global planning and writes results/RL_COMPARISON.md.
+(static, dynamic, high_traffic) using 8-connected A* (astar8) global planning and writes results/RL_COMPARISON.md.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ def main() -> None:
     rows = []
     for sc in SCENARIOS:
         for ctl in CONTROLLERS:
-            summary, _, _ = rs.run(sc, "astar", speed=0.35, controller=ctl)
+            summary, _, _ = rs.run(sc, "astar8", speed=0.35, controller=ctl)
             col_s = round(
                 summary.get("static_contact_s", 0.0)
                 + summary.get("person_front_s", 0.0)

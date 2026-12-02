@@ -27,7 +27,7 @@ for p in (str(ROOT / "src" / "robot_workshop"), str(ROOT / "src" / "hospital_obs
 
 from optuna_tune_rl import VAL_HOLD_SEEDS, VAL_OPT_SEEDS  # noqa: E402
 from rl_env import HospitalRLEnv  # noqa: E402
-from robot_workshop.rl_policy import NUM_DDQN_ACTIONS, RLPolicyController, ddqn_action_to_vw, ppo_action_to_vw  # noqa: E402
+from robot_workshop.rl_policy import NUM_DDQN_ACTIONS, RL_MAX_SPEED, RLPolicyController, ddqn_action_to_vw, ppo_action_to_vw  # noqa: E402
 from run_rl_ablation import _eval_act_fn  # noqa: E402
 from train_rl import DDQNNet, PPOActorCritic, ReplayBuffer, export_npz  # noqa: E402
 
@@ -39,7 +39,18 @@ FRONT_SECTORS = 24
 OBS_DIM_24 = FRONT_SECTORS + 6
 
 
-def _train_ddqn_24(episodes: int = 1000, speed: float = 0.40, seed: int = 42) -> dict:
+def _write_logs(stem: Path, episodes: list, vals: list) -> None:
+    """<stem>_episodes.csv (one row per training episode) and <stem>_val.csv (one row per validation)."""
+    import csv
+    for suffix, header, rows in (("_episodes.csv", ("step", "episode", "return", "outcome", "epsilon"), episodes),
+                                 ("_val.csv", ("step", "succ_pct", "col_pct", "score"), vals)):
+        with open(stem.parent / (stem.name + suffix), "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(header)
+            w.writerows(rows)
+
+
+def _train_ddqn_24(episodes: int = 1000, speed: float = RL_MAX_SPEED, seed: int = 42) -> dict:
     torch.set_num_threads(4)
     t0 = time.time()
     torch.manual_seed(seed)
@@ -57,6 +68,7 @@ def _train_ddqn_24(episodes: int = 1000, speed: float = 0.40, seed: int = 42) ->
     stem = TUNED_DIR / "ddqn_24sector"
     best_val = dict(score=-1e9)
     total_steps = 0
+    ep_log, val_log = [], []
 
     def _act(obs, rear_ok):
         with torch.no_grad():
@@ -66,6 +78,7 @@ def _train_ddqn_24(episodes: int = 1000, speed: float = 0.40, seed: int = 42) ->
     for ep in range(1, episodes + 1):
         obs = env.reset()
         eps = max(0.05, 1.0 - 0.95 * (ep - 1) / decay_eps)
+        ep_ret = 0.0
         while True:
             if rng.random() < eps:
                 a = int(rng.integers(NUM_DDQN_ACTIONS))
@@ -77,6 +90,7 @@ def _train_ddqn_24(episodes: int = 1000, speed: float = 0.40, seed: int = 42) ->
             buf.push(obs, a, rew, next_obs, info["terminated"])
             obs = next_obs
             total_steps += 1
+            ep_ret += rew
             if buf.size >= warmup and total_steps % train_freq == 0:
                 s, ac, r, s2, term = buf.sample(batch_size, rng, torch.device("cpu"))
                 q_pred = online(s).gather(1, ac.unsqueeze(1)).squeeze(1)
@@ -92,15 +106,18 @@ def _train_ddqn_24(episodes: int = 1000, speed: float = 0.40, seed: int = 42) ->
                     for tp, op in zip(target.parameters(), online.parameters()):
                         tp.data.mul_(1.0 - tau).add_(tau * op.data)
             if done:
+                ep_log.append((total_steps, ep, round(ep_ret, 3), info["outcome"], round(eps, 4)))
                 break
         if ep % 100 == 0 or ep == episodes:
             val = _eval_act_fn(_act, speed, VAL_OPT_SEEDS, val_env)
+            val_log.append((total_steps, val["succ_pct"], val["col_pct"], val["score"]))
             if val["score"] >= best_val["score"]:
                 best_val = val
                 stem.parent.mkdir(parents=True, exist_ok=True)
                 torch.save(online.state_dict(), stem.with_suffix(".pt"))
                 export_npz(stem.with_suffix(".npz"), (online.fc0, online.fc1, online.fc2))
 
+    _write_logs(stem, ep_log, val_log)
     pol = RLPolicyController("ddqn", speed=speed, model_path=str(stem.with_suffix(".npz")))
     val_hold = _eval_act_fn(lambda o, rok: pol.act_from_obs(o, rear_ok=rok), speed, VAL_HOLD_SEEDS, val_env)
     wall = round(time.time() - t0, 1)
@@ -108,7 +125,7 @@ def _train_ddqn_24(episodes: int = 1000, speed: float = 0.40, seed: int = 42) ->
     return dict(name="ddqn_24sector", algo="ddqn", path=str(stem.with_suffix(".npz")), wall_s=wall, val_opt=best_val, val_hold=val_hold)
 
 
-def _train_ppo_24(total_steps: int = 400_000, speed: float = 0.40, seed: int = 42) -> dict:
+def _train_ppo_24(total_steps: int = 400_000, speed: float = RL_MAX_SPEED, seed: int = 42) -> dict:
     torch.set_num_threads(4)
     t0 = time.time()
     torch.manual_seed(seed)
@@ -134,6 +151,7 @@ def _train_ppo_24(total_steps: int = 400_000, speed: float = 0.40, seed: int = 4
     obs = env.reset()
     best_val = dict(score=-1e9)
     n_updates = max(1, math.ceil(total_steps / rollout_len))
+    ep_log, val_log, ep_ret, n_ep = [], [], 0.0, 0
 
     def _act(o, rear_ok):
         with torch.no_grad():
@@ -158,6 +176,11 @@ def _train_ppo_24(total_steps: int = 400_000, speed: float = 0.40, seed: int = 4
                     tv_buf[i] = float(net.critic(torch.from_numpy(next_obs).unsqueeze(0)).item())
             else:
                 tv_buf[i] = 0.0
+            ep_ret += rew
+            if done:
+                n_ep += 1
+                ep_log.append(((upd - 1) * rollout_len + i + 1, n_ep, round(ep_ret, 3), info["outcome"], ""))
+                ep_ret = 0.0
             obs = env.reset() if done else next_obs
 
         with torch.no_grad():
@@ -193,12 +216,14 @@ def _train_ppo_24(total_steps: int = 400_000, speed: float = 0.40, seed: int = 4
 
         if upd % 15 == 0 or upd == n_updates:
             val = _eval_act_fn(_act, speed, VAL_OPT_SEEDS, val_env)
+            val_log.append((upd * rollout_len, val["succ_pct"], val["col_pct"], val["score"]))
             if val["score"] >= best_val["score"]:
                 best_val = val
                 stem.parent.mkdir(parents=True, exist_ok=True)
                 torch.save(net.state_dict(), stem.with_suffix(".pt"))
                 export_npz(stem.with_suffix(".npz"), (net.a0, net.a1, net.a2))
 
+    _write_logs(stem, ep_log, val_log)
     pol = RLPolicyController("ppo", speed=speed, model_path=str(stem.with_suffix(".npz")))
     val_hold = _eval_act_fn(lambda o, rok: pol.act_from_obs(o, rear_ok=rok), speed, VAL_HOLD_SEEDS, val_env)
     wall = round(time.time() - t0, 1)

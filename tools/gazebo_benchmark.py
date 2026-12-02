@@ -31,7 +31,7 @@ RUN_LOGS_DIR = RESULTS_DIR / "gazebo_runs"
 SINGLE_EXPECTED_OUTCOMES: dict[str, dict[str, str]] = {
     "static": {"S1": "COMPLETED", "S2": "COMPLETED", "S3": "COMPLETED"},
     "dynamic": {"D1": "COMPLETED", "D2": "COMPLETED", "D3": "COMPLETED"},
-    "emergency": {"M1": "COMPLETED", "E1": "COMPLETED"},
+    "emergency": {"R1": "COMPLETED", "R2": "COMPLETED", "R3": "COMPLETED", "U1": "COMPLETED"},
 }
 TERMINAL_STATUSES = {"COMPLETED", "FAILED", "ACCESS_DENIED", "REJECTED"}
 
@@ -46,13 +46,14 @@ MULTI_TASK_BATCHES = {
         {"id": "D2", "pickup": "Laboratory", "destination": "Reception", "priority": 1, "authorization": 1},
         {"id": "D3", "pickup": "Pharmacy", "destination": "Emergency", "priority": 1, "authorization": 1},
     ],
+    # same as the single-robot emergency: 3 routine tasks + an urgent ICU order (level 2) 20 s in
     "emergency": [
-        {"id": "D1", "pickup": "Pharmacy", "destination": "Ward", "priority": 2, "authorization": 1},
-        {"id": "D2", "pickup": "Laboratory", "destination": "Reception", "priority": 1, "authorization": 1},
-        {"id": "D3", "pickup": "Pharmacy", "destination": "Emergency", "priority": 1, "authorization": 1},
+        {"id": "R1", "pickup": "Pharmacy", "destination": "Laboratory", "priority": 1, "authorization": 1},
+        {"id": "R2", "pickup": "Reception", "destination": "Ward", "priority": 1, "authorization": 1},
+        {"id": "R3", "pickup": "Laboratory", "destination": "Reception", "priority": 1, "authorization": 1},
     ],
 }
-MULTI_MIDRUN_EMERGENCY = {"id": "E1", "destination": "Ward", "priority": 5, "authorization": 1, "payload": "emergency supplies"}
+MULTI_MIDRUN_EMERGENCY = {"id": "U1", "pickup": "Emergency", "destination": "ICU", "priority": 5, "authorization": 2}
 MULTI_EXPECTED_DONE = {"static": 3, "dynamic": 3, "emergency": 4}
 
 
@@ -93,7 +94,7 @@ def _read_single_metrics(csv_path: Path, scenario: str | None = None) -> dict:
     ``task, status, t_submit, t_start, t_end, distance_m, ...`` (including QUEUED/ACTIVE rows).
     A single-robot run is finished only when every expected task ID has reached a terminal
     status, and passes only when every expected task matches its required outcome
-    (e.g. COMPLETED for deliveries and ACCESS_DENIED for unauthorized X1 in emergency).
+    (every delivery, including the urgent U1 of emergency, must end COMPLETED).
     """
     expected = SINGLE_EXPECTED_OUTCOMES.get(scenario, {}) if scenario else {}
     expected_deliveries = sum(1 for st in expected.values() if st == "COMPLETED")
@@ -197,10 +198,9 @@ def _run_single(
     history_md = RUN_LOGS_DIR / f"{tag}_history.md"
     log_path = RUN_LOGS_DIR / f"{tag}.log"
 
-    launch_scenario = "emergency_reroute" if scenario == "emergency" else scenario
     cmd = [
         "ros2", "launch", "robot_workshop", "delivery_scenario.launch.py",
-        f"scenario:={launch_scenario}",
+        f"scenario:={scenario}",
         f"algorithm:={algorithm}",
         f"controller:={controller}",
         f"speed:={speed}",
@@ -457,7 +457,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Timed live Gazebo benchmark across all 3 scenarios.")
     ap.add_argument("--modes", nargs="+", choices=("single", "multi"), default=["single", "multi"])
     ap.add_argument("--scenarios", nargs="+", choices=("static", "dynamic", "emergency"), default=["static", "dynamic", "emergency"])
-    ap.add_argument("--algorithms", nargs="+", choices=("astar", "dijkstra"), default=["astar"])
+    ap.add_argument("--algorithms", nargs="+", choices=("astar", "dijkstra", "astar8"), default=["astar8"])
     ap.add_argument("--controllers", nargs="+", choices=("pursuit", "pid", "ddqn", "ppo"), default=["pursuit", "pid", "ddqn", "ppo"])
     ap.add_argument("--allocators", nargs="+", choices=("pso", "priority_distance"), default=["pso"])
     ap.add_argument("--speed", type=float, default=0.35)

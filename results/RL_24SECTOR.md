@@ -1,5 +1,7 @@
 # 12-Sector (18-Dim) vs. 24-Sector (30-Dim) LiDAR Observation Comparison
 
+> **Update (Dec 2):** the shipped models are no longer the ones this file calls "promoted". After the sim-to-live alignment (fixed 0.60 m RL lookahead, 10 Hz policy, shared command slew limiter, 0.35 m/s) both were retrained at 0.35 m/s by `results/rl_experiments/retrain_035/train_all.py` (DDQN 24-sector seed 7, PPO 12-sector seed 42, picked on validation). The models described here are kept in `src/bemo_control/models/previous/` and `tuned/`. Current numbers: [`RL_COMPARISON.md`](RL_COMPARISON.md), [`GAZEBO_BENCHMARK.md`](GAZEBO_BENCHMARK.md).
+
 All 24-sector models trained on 180-ray `HospitalRLEnv(front_sectors=24)` with `RLPolicyController` auto-detecting `obs_dim = w0.shape[1]` so 18-dim `baseline/` models stay 100% compatible.
 
 | Model | Obs Dim | Scenario | Completed | Sim Time (s) | Distance (m) | Collision (s) | Takeover (%) |

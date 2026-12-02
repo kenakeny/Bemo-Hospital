@@ -1,0 +1,5 @@
+task,priority,authorization,pickup,destination,status,t_submit,t_start,t_end,distance_m,replans,wait_s,preemptions,planned_m,expanded,plan_ms,plans,static_replans,last_static_t
+R1,1,1,Pharmacy,Laboratory,COMPLETED,31.0,92.67,161.75,18.02,4,1.1,1,56.26,50019,455.22,14,,
+R2,1,1,Reception,Ward,COMPLETED,31.05,162.75,282.8,32.04,11,6.0,0,129.96,198156,1529.07,26,1,191.05
+R3,1,1,Laboratory,Reception,COMPLETED,31.28,283.8,381.75,29.61,2,1.2,0,39.54,69372,574.42,8,,
+U1,5,2,Emergency,ICU,COMPLETED,51.0,51.06,111.6,19.03,1,0.0,0,24.91,12400,119.67,6,1,94.25

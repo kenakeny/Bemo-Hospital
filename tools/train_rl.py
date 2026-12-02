@@ -29,6 +29,7 @@ for p in (str(ROOT / "src" / "robot_workshop"), str(ROOT / "src" / "hospital_obs
 
 from rl_env import HospitalRLEnv  # noqa: E402
 from robot_workshop.rl_policy import (  # noqa: E402
+    RL_MAX_SPEED,
     NUM_DDQN_ACTIONS,
     OBS_DIM,
     ddqn_action_to_vw,
@@ -481,7 +482,7 @@ def main() -> None:
     ap.add_argument("--algo", choices=("ddqn", "ppo", "both"), default="both")
     ap.add_argument("--ddqn-episodes", type=int, default=800)
     ap.add_argument("--ppo-steps", type=int, default=400_000)
-    ap.add_argument("--speed", type=float, default=0.40)
+    ap.add_argument("--speed", type=float, default=RL_MAX_SPEED)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     ap.add_argument(

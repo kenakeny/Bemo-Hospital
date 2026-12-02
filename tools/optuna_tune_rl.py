@@ -38,6 +38,7 @@ for p in (str(ROOT / "src" / "robot_workshop"), str(ROOT / "src" / "hospital_obs
 
 from rl_env import HospitalRLEnv  # noqa: E402
 from robot_workshop.rl_policy import (  # noqa: E402
+    RL_MAX_SPEED,
     NUM_DDQN_ACTIONS,
     OBS_DIM,
     RLPolicyController,
@@ -96,7 +97,7 @@ def _eval_actor_fn(act_fn, speed: float, seeds: tuple[int, ...], env: HospitalRL
     )
 
 
-def evaluate_npz(algo: str, npz_path: Path, seeds: tuple[int, ...], speed: float = 0.40) -> dict:
+def evaluate_npz(algo: str, npz_path: Path, seeds: tuple[int, ...], speed: float = RL_MAX_SPEED) -> dict:
     if not npz_path.is_file():
         raise FileNotFoundError(f"Missing policy weights: {npz_path}")
     policy = RLPolicyController(algo, speed=speed, model_path=str(npz_path))
@@ -386,7 +387,7 @@ def main() -> None:
     ap.add_argument("--ddqn-final-eps", type=int, default=1200)
     ap.add_argument("--ppo-final-steps", type=int, default=400_000)
     ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--speed", type=float, default=0.40)
+    ap.add_argument("--speed", type=float, default=RL_MAX_SPEED)
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 

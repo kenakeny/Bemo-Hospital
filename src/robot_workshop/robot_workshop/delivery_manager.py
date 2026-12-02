@@ -30,7 +30,8 @@ from std_msgs.msg import Float32, String
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from .grid_tools import occupancy_to_numpy
-from .motion import Pose
+from .hospital_nav_core import DEFAULT_ALGORITHM
+from .motion import Pose, slew
 from .scenario_core import MissionController, scan_from_msg, scan_is_valid
 from .task_queue import DeliveryTask
 
@@ -41,10 +42,10 @@ class DeliveryManager(Node):
     def __init__(self):
         super().__init__("delivery_manager")
         declare = self.declare_parameter
-        declare("algorithm", "astar")           # astar | dijkstra | astar8 | dijkstra8
+        declare("algorithm", DEFAULT_ALGORITHM)           # astar | dijkstra | astar8 | dijkstra8
         declare("controller", "pursuit")        # pursuit | pid
         declare("smooth", False),
-        declare("speed", 0.30),
+        declare("speed", 0.35),
         declare("lookahead", 0.70)      
         declare("robot_radius", 0.40)
         declare("unknown_is_obstacle", True)    # kept for compatibility; always true now
@@ -232,10 +233,10 @@ class DeliveryManager(Node):
             self.get_logger().info("map received: planning with %s" % self.param("algorithm"))
 
     def on_scan(self, msg):
-        self.scan = scan_from_msg(msg, stamp=self.now())
+        self.scan = scan_from_msg(msg)
 
     def on_rear_scan(self, msg):
-        self.rear_scan = scan_from_msg(msg, stamp=self.now())
+        self.rear_scan = scan_from_msg(msg)
 
     def now(self):
         return self.get_clock().now().nanoseconds * 1e-9
@@ -251,8 +252,6 @@ class DeliveryManager(Node):
         return Pose(transform.transform.translation.x,
                     transform.transform.translation.y, yaw)
 
-    ACCEL_UP, ACCEL_DOWN, ANG_ACCEL = 0.7, 2.0, 3.5          # m/s^2 gentle start, firm stop, rad/s^2
-
     def send(self, linear, angular, smooth=True):
         """Publish a velocity command through a slew-rate limiter so BEMO starts and turns smoothly
         (a stop request is still quick: 2 m/s^2).  AI-ASSISTED (Claude)."""
@@ -260,13 +259,8 @@ class DeliveryManager(Node):
         dt = min(0.2, max(0.0, now - getattr(self, "_cmd_t", now)))
         self._cmd_t = now
         v0, w0 = getattr(self, "_cmd_v", 0.0), getattr(self, "_cmd_w", 0.0)
-        if linear == 0.0 and angular == 0.0:
-            smooth = False
         if smooth:
-            up = self.ACCEL_UP * dt if abs(linear) > abs(v0) else self.ACCEL_DOWN * dt
-            linear = v0 + max(-up, min(up, linear - v0))
-            dw = self.ANG_ACCEL * dt
-            angular = w0 + max(-dw, min(dw, angular - w0))
+            linear, angular = slew(v0, w0, linear, angular, dt)
         self._cmd_v, self._cmd_w = float(linear), float(angular)
         msg = Twist()
         msg.linear.x = float(linear)

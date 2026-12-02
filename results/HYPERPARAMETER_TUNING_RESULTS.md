@@ -1,5 +1,7 @@
 # Hyperparameter Tuning & RL Ablation Results (BEMO Hospital Delivery)
 
+> **Update (Dec 2):** the shipped models are no longer the ones this file calls "promoted". After the sim-to-live alignment (fixed 0.60 m RL lookahead, 10 Hz policy, shared command slew limiter, 0.35 m/s) both were retrained at 0.35 m/s by `results/rl_experiments/retrain_035/train_all.py` (DDQN 24-sector seed 7, PPO 12-sector seed 42, picked on validation). The models described here are kept in `src/bemo_control/models/previous/` and `tuned/`. Current numbers: [`RL_COMPARISON.md`](RL_COMPARISON.md), [`GAZEBO_BENCHMARK.md`](GAZEBO_BENCHMARK.md).
+
 Master summary of all PSO and RL (Tabular Q, Double DQN, PPO) tuning experiments, ablations, and final model selection. Original unoptimized models are preserved untouched in `src/bemo_control/models/baseline/`; all experimental checkpoints are archived in `src/bemo_control/models/tuned/`.
 
 ---

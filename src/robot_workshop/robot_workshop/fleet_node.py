@@ -30,7 +30,8 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
 from .grid_tools import occupancy_to_numpy
-from .motion import Pose
+from .hospital_nav_core import DEFAULT_ALGORITHM
+from .motion import Pose, slew
 from .restricted_zones import RESTRICTED_ZONES
 from .scenario_core import Scan, scan_from_msg, scan_is_valid
 from .swarm_core import (
@@ -47,15 +48,11 @@ from .task_queue import DeliveryTask
 class FleetCoordinator(Node):
     """ROS 2 Node bridging ``SwarmFleet`` to namespaced BEMO robots and ``/fleet/*``."""
 
-    ACCEL_UP = 1.2
-    ACCEL_DOWN = 2.0
-    ANG_ACCEL = 3.5
-
     def __init__(self) -> None:
         super().__init__("fleet_coordinator")
 
         self.declare_parameter("robot_ids", list(DEFAULT_ROBOT_IDS))
-        self.declare_parameter("algorithm", "astar")
+        self.declare_parameter("algorithm", DEFAULT_ALGORITHM)
         self.declare_parameter("controller", "pursuit")
         self.declare_parameter("speed", 0.35)
         self.declare_parameter("lookahead", 0.50)
@@ -203,10 +200,10 @@ class FleetCoordinator(Node):
             self.publish_status("", "")
 
     def on_scan(self, robot_id: str, msg: LaserScan) -> None:
-        self.scans[robot_id] = scan_from_msg(msg, stamp=self.now())
+        self.scans[robot_id] = scan_from_msg(msg)
 
     def on_rear_scan(self, robot_id: str, msg: LaserScan) -> None:
-        self.rear_scans[robot_id] = scan_from_msg(msg, stamp=self.now())
+        self.rear_scans[robot_id] = scan_from_msg(msg)
 
     def on_fleet_event(self, t: float, event: str, entity: str, detail: str) -> None:
         self.get_logger().info("[%.1fs] %s (%s): %s" % (t, event, entity, detail))
@@ -345,12 +342,7 @@ class FleetCoordinator(Node):
             smooth = False
         dt = min(0.2, max(0.0, now - last_t))
         if smooth:
-            dv_limit = (
-                self.ACCEL_UP * dt if abs(linear) > abs(v0) else self.ACCEL_DOWN * dt
-            )
-            linear = v0 + max(-dv_limit, min(dv_limit, linear - v0))
-            dw_limit = self.ANG_ACCEL * dt
-            angular = w0 + max(-dw_limit, min(dw_limit, angular - w0))
+            linear, angular = slew(v0, w0, linear, angular, dt)   # same limiter as training + single robot
         self._cmd_state[robot_id] = (now, float(linear), float(angular))
 
         msg = TwistStamped()

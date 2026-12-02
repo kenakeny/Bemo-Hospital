@@ -89,3 +89,20 @@ def step(pose: Pose, v: float, w: float, dt: float = ROBOT.control_period) -> Po
         y=pose.y + v * math.sin(pose.theta) * dt,
         theta=wrap_angle(pose.theta + w * dt),
     )
+
+
+ACCEL_UP, ACCEL_DOWN, ANG_ACCEL = 0.7, 2.0, 3.5   # m/s^2 gentle start, firm stop, rad/s^2
+
+
+def slew(v0: float, w0: float, v: float, w: float, dt: float) -> tuple[float, float]:
+    """Move the sent command (v0, w0) towards the request (v, w) at most one acceleration step.
+
+    The live node publishes through this, so the RL env and the offline simulator use it too:
+    otherwise a policy is trained on a robot that reacts faster than the real one.
+    A full stop (0, 0) is never smoothed.
+    """
+    if v == 0.0 and w == 0.0:
+        return 0.0, 0.0
+    up = (ACCEL_UP if abs(v) > abs(v0) else ACCEL_DOWN) * dt
+    dw = ANG_ACCEL * dt
+    return v0 + max(-up, min(up, v - v0)), w0 + max(-dw, min(dw, w - w0))

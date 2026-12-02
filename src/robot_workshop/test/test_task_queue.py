@@ -20,6 +20,13 @@ class TestPriorityTaskQueue(unittest.TestCase):
         queue.push(self.task("second", 4))
         self.assertEqual([queue.pop().task_id, queue.pop().task_id], ["first", "second"])
 
+    def test_interrupted_task_resumes_before_same_priority_tasks(self):
+        queue = PriorityTaskQueue()
+        queue.push(self.task("waiting", 1))
+        queue.push(self.task("interrupted", 1), front=True)
+        queue.push(self.task("urgent", 5))
+        self.assertEqual([queue.pop().task_id for _ in range(3)], ["urgent", "interrupted", "waiting"])
+
     def test_preemption_requires_strictly_higher_priority(self):
         active = self.task("active", 5)
         self.assertTrue(should_preempt(active, self.task("urgent", 6)))

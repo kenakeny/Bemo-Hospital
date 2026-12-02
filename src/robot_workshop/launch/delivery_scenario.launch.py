@@ -3,8 +3,8 @@
     ros2 launch robot_workshop delivery_scenario.launch.py scenario:=static|dynamic|high_traffic|emergency \
         algorithm:=astar|dijkstra|astar8 controller:=pursuit|pid|ddqn|ppo
 
-"emergency" = people walking + two stretchers blocking the corridor + an urgent ICU task that
-preempts the routine ones + one task that must be refused (no authorization for the OT).
+"emergency" = people walking + two stretchers blocking the corridor + three routine tasks; at 20 s
+an urgent ICU task arrives while R1 is under way: BEMO reroutes to it, then resumes R1.
 BEMO obeys ORDERS ONLY: no task is submitted unless you send one (control panel, submit_task, or
 auto_tasks:=true for the scripted tasks of the scenario).  static_obstacles:=N spawns N random fixed boxes
 (obstacle_seed:=S repeats a layout; -1 = new random layout each run).
@@ -104,7 +104,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("scenario", default_value="static",
                               choices=["static", "dynamic", "high_traffic", "emergency", "emergency_reroute"]),
-        DeclareLaunchArgument("algorithm", default_value="dijkstra",
+        DeclareLaunchArgument("algorithm", default_value="astar8",
                               choices=["astar", "dijkstra", "astar8", "dijkstra8"]),
         DeclareLaunchArgument("controller", default_value="pursuit", choices=["pursuit", "pid", "ddqn", "ppo"]),
         DeclareLaunchArgument("headless", default_value="false"),

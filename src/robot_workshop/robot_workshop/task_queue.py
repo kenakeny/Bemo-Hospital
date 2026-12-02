@@ -68,8 +68,10 @@ class PriorityTaskQueue:
         self._heap = []
         self._sequence = itertools.count()
 
-    def push(self, task: DeliveryTask):
-        heapq.heappush(self._heap, (-task.priority, next(self._sequence), task))
+    def push(self, task: DeliveryTask, front: bool = False):
+        # front=True: an interrupted task goes ahead of tasks of its own priority (it resumes first)
+        seq = next(self._sequence)
+        heapq.heappush(self._heap, (-task.priority, -seq if front else seq, task))
 
     def pop(self) -> DeliveryTask | None:
         return heapq.heappop(self._heap)[2] if self._heap else None

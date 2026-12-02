@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .hospital_nav_core import Navigator, despeckle, find_place, plan_route
+from .hospital_nav_core import DEFAULT_ALGORITHM, Navigator, despeckle, find_place, plan_route
 from .motion import ROBOT, Pose
 from .restricted_zones import RESTRICTED_ZONES, access_denial, has_access, zones_containing
 from .task_queue import DeliveryTask, PriorityTaskQueue, should_preempt
@@ -255,7 +255,7 @@ def first_conflict(path, index, pts, clearance, look_m=3.0, skip_m=0.6):
 class MissionController:
     """Runs delivery tasks.  See the module docstring for one control cycle."""
 
-    def __init__(self, grid, info, algorithm="astar", smooth=True,
+    def __init__(self, grid, info, algorithm=DEFAULT_ALGORITHM, smooth=True,
              radius=0.40, speed=0.35,
              lookahead=0.45, tolerance=0.20,
              stop_distance=0.60, slow_distance=1.20,
@@ -314,6 +314,7 @@ class MissionController:
         self.dwell_until = 0.0
         self.recover_until = 0.0
         self.no_route_since = None
+        self._no_route_flushed = False
         self.last_pose = None
         self.progress_pose, self.progress_t = None, 0.0
         self.extra_penalty = None
@@ -392,7 +393,7 @@ class MissionController:
             self._m(interrupted)["preemptions"] += 1
             self._m(interrupted)["status"] = "PREEMPTED"
             self._m(interrupted)["t_paused"] = self.t
-            self.queue.push(interrupted)
+            self.queue.push(interrupted, front=True)
             self.log("PREEMPTED", interrupted,
                      "interrupted by %s (priority %d)" % (task.task_id, task.priority))
             self.active, self.nav, self.state = None, None, "idle"
@@ -415,6 +416,7 @@ class MissionController:
         self.nav, self.state = None, "idle"
         self.next_plan_t = self.t
         self.no_route_since = None
+        self._no_route_flushed = False
         self.log(event, task, "%s stage; target %s" % (task.stage, task.target))
 
     def _corridor_clearance(self, scan, sensor_x, forward, live_margin, peer_xys=None):
@@ -540,6 +542,7 @@ class MissionController:
         self.nav.set_path(path)
         self.conflict_since = None
         self.no_route_since = None
+        self._no_route_flushed = False
         self.log("ROUTE_PLANNED" if reason == "initial" else "REPLANNED", task,
                  "%s: %.1f m to %s (%s, %d cells expanded)%s"
                  % (reason, length, task.target, result["algorithm"], result["expanded"], note))
@@ -799,11 +802,12 @@ class MissionController:
                 if self.no_route_since is None:
                     self.no_route_since = t
                 waited = t - self.no_route_since
-                # Flush stale 60 s ghost-wall cells in DynamicLayer if NO_ROUTE persists >= 10 s;
+                # Flush stale 60 s ghost-wall cells in DynamicLayer once if NO_ROUTE persists >= 10 s;
                 # any real obstacle still in view is re-inserted on the very next LiDAR scan.
-                if waited >= 10.0 and self.layer.cells:
+                if waited >= 10.0 and not self._no_route_flushed:
                     self.layer.cells.clear()
                     self.layer._clear_hits.clear()
+                    self._no_route_flushed = True
                 # An emergency never gives up: it keeps trying (and keeps saying why) until a route exists.
                 limit = float("inf") if self.active.priority >= 5 else self.no_route_give_up_s
                 if waited > limit:
