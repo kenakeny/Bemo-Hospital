@@ -1,4 +1,6 @@
-# Phase 3 RL Controller Comparison (A* Global + Local Controllers)
+# Phase 3 RL Controller Comparison — Offline Kinematic Simulator (`tools/run_scenarios.py`)
+
+> **Environment:** Offline single-robot kinematic simulator (`tools/run_scenarios.py`, A* global planner, single scripted run per cell; not live Gazebo). In `emergency`, `3/4` reflects 3 completed deliveries plus 1 intentional `ACCESS_DENIED` on unauthorized `X1` (`Operating_Theatre`).
 
 | Scenario | Controller | Completed | Sim Time (s) | Distance (m) | Collision (s) | Min Clearance (m) | Replans | Pursuit takeover (%) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|

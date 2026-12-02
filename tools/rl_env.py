@@ -45,7 +45,7 @@ class HospitalRLEnv:
         dt: float = 0.10,
         lookahead: float = 0.60,
         max_steps: int = 450,
-        lidar_noise_std: float = 0.015,
+        lidar_noise_std: float | None = None,
         seed: int = 42,
         proximity_penalty: bool = True,
         front_sectors: int = 12,
@@ -54,7 +54,9 @@ class HospitalRLEnv:
         self.dt = float(dt)
         self.lookahead = float(lookahead)
         self.max_steps = int(max_steps)
-        self.lidar_noise_std = float(lidar_noise_std)
+        self._randomize_lidar_noise = lidar_noise_std is None
+        self._base_lidar_noise_std = 0.015 if lidar_noise_std is None else float(lidar_noise_std)
+        self.lidar_noise_std = self._base_lidar_noise_std
         self.proximity_penalty = bool(proximity_penalty)
         self.front_sectors = int(front_sectors)
         self.rng = np.random.default_rng(seed)
@@ -177,7 +179,11 @@ class HospitalRLEnv:
         else:
             yaw = base_yaw + float(self.rng.uniform(-0.5, 0.5))
         # Lab 8/10 domain randomization: vary LiDAR noise std in [0.005, 0.04] m per episode
-        self.lidar_noise_std = float(self.rng.uniform(0.005, 0.04))
+        # unless the caller passed an explicit lidar_noise_std (e.g. 0.0 for noise-free eval).
+        if self._randomize_lidar_noise:
+            self.lidar_noise_std = float(self.rng.uniform(0.005, 0.04))
+        else:
+            self.lidar_noise_std = self._base_lidar_noise_std
         self.pose = Pose(float(p0[0]), float(p0[1]), yaw)
         self.t = float(self.rng.uniform(0.0, 120.0))
 

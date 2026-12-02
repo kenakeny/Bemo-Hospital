@@ -37,6 +37,7 @@ from robot_workshop.rl_policy import (  # noqa: E402
 
 MODELS_DIR = ROOT / "src" / "bemo_control" / "models"
 RESULTS_DIR = ROOT / "results"
+DEFAULT_OUT_DIR = RESULTS_DIR / "rl_experiments"
 
 
 # --------------------------------------------------------------------- networks
@@ -128,7 +129,13 @@ class ReplayBuffer:
 
 
 # ------------------------------------------------------------------- Double DQN
-def train_ddqn(episodes: int, speed: float, seed: int, device: torch.device) -> list[dict]:
+def train_ddqn(
+    episodes: int,
+    speed: float,
+    seed: int,
+    device: torch.device,
+    out_dir: Path = DEFAULT_OUT_DIR,
+) -> list[dict]:
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     env = HospitalRLEnv(speed=speed, seed=seed)
@@ -148,6 +155,7 @@ def train_ddqn(episodes: int, speed: float, seed: int, device: torch.device) -> 
 
     log_rows: list[dict] = []
     best_score = -1e9
+    saved = False
     total_steps = 0
     t0 = time.time()
 
@@ -216,9 +224,10 @@ def train_ddqn(episodes: int, speed: float, seed: int, device: torch.device) -> 
             score = sr * 100.0 - cr * 50.0 + 0.1 * mr
             if score >= best_score:
                 best_score = score
-                MODELS_DIR.mkdir(parents=True, exist_ok=True)
-                torch.save(online.state_dict(), MODELS_DIR / "bemo_ddqn.pt")
-                export_npz(MODELS_DIR / "bemo_ddqn.npz", (online.fc0, online.fc1, online.fc2))
+                out_dir.mkdir(parents=True, exist_ok=True)
+                torch.save(online.state_dict(), out_dir / "bemo_ddqn.pt")
+                export_npz(out_dir / "bemo_ddqn.npz", (online.fc0, online.fc1, online.fc2))
+                saved = True
             if ep % 100 == 0 or ep == episodes:
                 print(
                     f"[DDQN] ep {ep:4d}/{episodes} | steps {total_steps:7d} | "
@@ -227,16 +236,22 @@ def train_ddqn(episodes: int, speed: float, seed: int, device: torch.device) -> 
                     flush=True,
                 )
 
-    if not (MODELS_DIR / "bemo_ddqn.npz").is_file():
-        MODELS_DIR.mkdir(parents=True, exist_ok=True)
-        torch.save(online.state_dict(), MODELS_DIR / "bemo_ddqn.pt")
-        export_npz(MODELS_DIR / "bemo_ddqn.npz", (online.fc0, online.fc1, online.fc2))
+    if not saved:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        torch.save(online.state_dict(), out_dir / "bemo_ddqn.pt")
+        export_npz(out_dir / "bemo_ddqn.npz", (online.fc0, online.fc1, online.fc2))
     _write_csv(RESULTS_DIR / "rl_ddqn_log.csv", log_rows)
     return log_rows
 
 
 # ------------------------------------------------------------------------- PPO
-def train_ppo(total_steps_budget: int, speed: float, seed: int, device: torch.device) -> list[dict]:
+def train_ppo(
+    total_steps_budget: int,
+    speed: float,
+    seed: int,
+    device: torch.device,
+    out_dir: Path = DEFAULT_OUT_DIR,
+) -> list[dict]:
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     env = HospitalRLEnv(speed=speed, seed=seed + 100)
@@ -257,6 +272,7 @@ def train_ppo(total_steps_budget: int, speed: float, seed: int, device: torch.de
     ep_num = 0
     steps_done = 0
     best_score = -1e9
+    saved = False
     log_rows: list[dict] = []
     t0 = time.time()
 
@@ -369,9 +385,10 @@ def train_ppo(total_steps_budget: int, speed: float, seed: int, device: torch.de
             score = sr * 100.0 - cr * 50.0 + 0.1 * mr
             if score >= best_score:
                 best_score = score
-                MODELS_DIR.mkdir(parents=True, exist_ok=True)
-                torch.save(net.state_dict(), MODELS_DIR / "bemo_ppo.pt")
-                export_npz(MODELS_DIR / "bemo_ppo.npz", (net.a0, net.a1, net.a2))
+                out_dir.mkdir(parents=True, exist_ok=True)
+                torch.save(net.state_dict(), out_dir / "bemo_ppo.pt")
+                export_npz(out_dir / "bemo_ppo.npz", (net.a0, net.a1, net.a2))
+                saved = True
             if upd % 10 == 0 or upd == n_updates:
                 print(
                     f"[PPO ] upd {upd:4d}/{n_updates} | steps {steps_done:7d} | "
@@ -380,10 +397,10 @@ def train_ppo(total_steps_budget: int, speed: float, seed: int, device: torch.de
                     flush=True,
                 )
 
-    if not (MODELS_DIR / "bemo_ppo.npz").is_file():
-        MODELS_DIR.mkdir(parents=True, exist_ok=True)
-        torch.save(net.state_dict(), MODELS_DIR / "bemo_ppo.pt")
-        export_npz(MODELS_DIR / "bemo_ppo.npz", (net.a0, net.a1, net.a2))
+    if not saved:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        torch.save(net.state_dict(), out_dir / "bemo_ppo.pt")
+        export_npz(out_dir / "bemo_ppo.npz", (net.a0, net.a1, net.a2))
     _write_csv(RESULTS_DIR / "rl_ppo_log.csv", log_rows)
     return log_rows
 
@@ -467,21 +484,33 @@ def main() -> None:
     ap.add_argument("--speed", type=float, default=0.40)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
+    ap.add_argument(
+        "--out-dir",
+        type=Path,
+        default=DEFAULT_OUT_DIR,
+        help="Directory for trained checkpoints (defaults to results/rl_experiments to protect packaged models).",
+    )
+    ap.add_argument(
+        "--promote",
+        action="store_true",
+        help="Explicitly write checkpoints into src/bemo_control/models (overwrites active demo models).",
+    )
     args = ap.parse_args()
 
+    out_dir = MODELS_DIR if args.promote else args.out_dir
     if args.device == "auto":
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     else:
         device = torch.device(args.device)
-    print(f"Training on device: {device}", flush=True)
+    print(f"Training on device: {device} | output dir: {out_dir}", flush=True)
 
     ddqn_rows = (
-        train_ddqn(args.ddqn_episodes, args.speed, args.seed, device)
+        train_ddqn(args.ddqn_episodes, args.speed, args.seed, device, out_dir=out_dir)
         if args.algo in ("ddqn", "both")
         else _read_csv(RESULTS_DIR / "rl_ddqn_log.csv")
     )
     ppo_rows = (
-        train_ppo(args.ppo_steps, args.speed, args.seed, device)
+        train_ppo(args.ppo_steps, args.speed, args.seed, device, out_dir=out_dir)
         if args.algo in ("ppo", "both")
         else _read_csv(RESULTS_DIR / "rl_ppo_log.csv")
     )

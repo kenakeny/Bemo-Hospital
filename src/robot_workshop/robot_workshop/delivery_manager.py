@@ -179,8 +179,8 @@ class DeliveryManager(Node):
             self.get_logger().error("rejected delivery task: %s" % exc)
             self.publish_status("REJECTED", str(exc))
             return
-        self.mc.submit(task, self.now())          # unknown place / denied / duplicate -> event
-        self.publish_status("QUEUED", "task handled")
+        if self.mc.submit(task, self.now()):      # unknown place / denied / duplicate already emitted event
+            self.publish_status("QUEUED", "task handled")
 
     def on_speed(self, msg):
         """Control panel speed slider: /bemo_speed (std_msgs/Float32, m/s)."""

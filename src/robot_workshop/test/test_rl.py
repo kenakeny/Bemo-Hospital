@@ -78,7 +78,17 @@ def test_ddqn_7action_baseline_backwards_compat(tmp_path):
     assert np.isfinite(v) and np.isfinite(w)
 
 
-def test_rl_env_timeout_is_truncated_not_terminated():
+def _add_tools_to_syspath(monkeypatch) -> None:
+    from pathlib import Path
+
+    tools_dir = Path(__file__).resolve().parents[3] / "tools"
+    if not tools_dir.is_dir():
+        pytest.skip(f"tools/ directory not present at {tools_dir}")
+    monkeypatch.syspath_prepend(str(tools_dir))
+
+
+def test_rl_env_timeout_is_truncated_not_terminated(monkeypatch):
+    _add_tools_to_syspath(monkeypatch)
     from rl_env import HospitalRLEnv
 
     env = HospitalRLEnv(max_steps=3, seed=7)
@@ -89,6 +99,75 @@ def test_rl_env_timeout_is_truncated_not_terminated():
     assert info["outcome"] == "timeout"
     assert info["truncated"] is True
     assert info["terminated"] is False
+
+
+def test_rl_env_explicit_lidar_noise_not_overridden(monkeypatch):
+    _add_tools_to_syspath(monkeypatch)
+    from rl_env import HospitalRLEnv
+
+    env_clean = HospitalRLEnv(lidar_noise_std=0.0, seed=7)
+    for _ in range(3):
+        env_clean.reset(scenario_mode="static")
+        assert env_clean.lidar_noise_std == 0.0
+
+    env_default = HospitalRLEnv(seed=7)
+    env_default.reset(scenario_mode="static")
+    assert 0.005 <= env_default.lidar_noise_std <= 0.04
+
+
+def test_env_model_override_nonexistent_raises(monkeypatch):
+    monkeypatch.setenv("BEMO_DDQN_MODEL", "/nonexistent/path/to/missing_ddqn.npz")
+    with pytest.raises(FileNotFoundError):
+        RLPolicyController("ddqn", speed=0.35)
+
+
+def test_gazebo_benchmark_single_eval_outcomes_and_timing(monkeypatch, tmp_path):
+    _add_tools_to_syspath(monkeypatch)
+    import csv
+    import gazebo_benchmark as gb
+
+    # 1) Queued tasks must NOT trigger all_terminal / PASS after 1st task finishes
+    p1 = tmp_path / "partial.csv"
+    with open(p1, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["task", "status", "t_submit", "t_end", "distance_m"])
+        w.writeheader()
+        w.writerow({"task": "S1", "status": "COMPLETED", "t_submit": "10.0", "t_end": "55.0", "distance_m": "15.0"})
+        w.writerow({"task": "S2", "status": "ACTIVE", "t_submit": "10.0", "t_end": "", "distance_m": "3.0"})
+        w.writerow({"task": "S3", "status": "QUEUED", "t_submit": "10.0", "t_end": "", "distance_m": "0.0"})
+    m1 = gb._read_single_metrics(p1, scenario="static")
+    assert m1["all_terminal"] is False
+    assert m1["passed"] is False
+
+    # 2) Failed static task must FAIL (never false PASS)
+    p2 = tmp_path / "failed_static.csv"
+    with open(p2, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["task", "status", "t_submit", "t_end", "distance_m"])
+        w.writeheader()
+        w.writerow({"task": "S1", "status": "COMPLETED", "t_submit": "10.0", "t_end": "55.0", "distance_m": "15.0"})
+        w.writerow({"task": "S2", "status": "FAILED", "t_submit": "10.0", "t_end": "90.0", "distance_m": "8.0"})
+        w.writerow({"task": "S3", "status": "COMPLETED", "t_submit": "10.0", "t_end": "140.0", "distance_m": "14.0"})
+    m2 = gb._read_single_metrics(p2, scenario="static")
+    assert m2["all_terminal"] is True
+    assert m2["passed"] is False
+    assert m2["sim_s"] == 130.0
+    assert m2["distance_m"] == 37.0
+
+    # 3) Emergency scenario passes when R1, R2, U1 are COMPLETED and X1 is ACCESS_DENIED
+    p3 = tmp_path / "emergency_pass.csv"
+    with open(p3, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["task", "status", "t_submit", "t_end", "distance_m"])
+        w.writeheader()
+        w.writerow({"task": "R1", "status": "COMPLETED", "t_submit": "0.0", "t_end": "80.0", "distance_m": "20.0"})
+        w.writerow({"task": "R2", "status": "COMPLETED", "t_submit": "0.0", "t_end": "190.0", "distance_m": "25.0"})
+        w.writerow({"task": "X1", "status": "ACCESS_DENIED", "t_submit": "5.0", "t_end": "", "distance_m": "0.0"})
+        w.writerow({"task": "U1", "status": "COMPLETED", "t_submit": "25.0", "t_end": "120.0", "distance_m": "18.0"})
+    m3 = gb._read_single_metrics(p3, scenario="emergency")
+    assert m3["all_terminal"] is True
+    assert m3["passed"] is True
+    assert m3["completed"] == 3
+    assert m3["expected_deliveries"] == 3
+    assert m3["sim_s"] == 190.0
+    assert m3["distance_m"] == 63.0
 
 
 @pytest.mark.parametrize("algo,out_dim", [("ddqn", NUM_DDQN_ACTIONS), ("ppo", 2)])
@@ -106,9 +185,10 @@ def test_rl_controller_and_navigator_wiring(tmp_path, algo, out_dim):
     assert status == "moving"
     assert np.isfinite(v) and np.isfinite(w)
 
-    # Safety shield must still stop forward motion when front_min < stop_distance
+    # Safety shield must deterministically stop forward motion when front_min < stop_distance
     nav.set_speed(0.50, stop_distance=0.60)
     assert nav.controller.speed == 0.50
+    nav.controller = lambda *a, **kw: (0.40, 0.20)
     v_s, w_s, st_s = nav.step(Pose(0.0, 0.0, 0.0), front_min=0.20, scan=_dummy_scan(0.20), rear_scan=_dummy_scan(2.0), rear_ok=True)
-    if v > 0.0:
-        assert st_s == "waiting_blocked" and v_s == 0.0 and w_s == 0.0
+    assert st_s == "waiting_blocked" and v_s == 0.0 and w_s == 0.0
+    assert nav.stall_for == 0.0

@@ -12,6 +12,7 @@ from __future__ import annotations
 import heapq
 import json
 import math
+import os
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable
 
@@ -1112,7 +1113,8 @@ class SwarmFleet:
             robot_id, pose, v_raw, w_raw, prio, res, self.reservations, self.beacons,
             t, dt=ctrl.dt, rear_clear=ctrl.rear, my_state=ctrl.state,
         )
-        v_out, w_out = ctrl.wall_guard(pose, v_out, w_out)   # peer steering is not wall-checked
+        if ctrl.controller not in ("ddqn", "ppo") or os.environ.get("BEMO_RL_SHIELD", "1") != "0":
+            v_out, w_out = ctrl.wall_guard(pose, v_out, w_out)   # peer steering is not wall-checked
         if action in ("yield_reservation", "yield_pull_aside", "hard_stop") and ctrl.progress_pose is not None:
             ctrl.progress_t += ctrl.dt
         if self.safety.consume_replan_request(robot_id) and ctrl.active is not None:

@@ -25,7 +25,17 @@ ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = ROOT / "results"
 RUN_LOGS_DIR = RESULTS_DIR / "gazebo_runs"
 
-SINGLE_EXPECTED_ROWS = {"static": 3, "dynamic": 3, "emergency": 4}
+SINGLE_EXPECTED_OUTCOMES: dict[str, dict[str, str]] = {
+    "static": {"S1": "COMPLETED", "S2": "COMPLETED", "S3": "COMPLETED"},
+    "dynamic": {"D1": "COMPLETED", "D2": "COMPLETED", "D3": "COMPLETED"},
+    "emergency": {
+        "R1": "COMPLETED",
+        "R2": "COMPLETED",
+        "X1": "ACCESS_DENIED",
+        "U1": "COMPLETED",
+    },
+}
+TERMINAL_STATUSES = {"COMPLETED", "FAILED", "ACCESS_DENIED", "REJECTED"}
 
 MULTI_TASK_BATCHES = {
     "static": [
@@ -65,29 +75,90 @@ def _kill_proc_group(proc: subprocess.Popen | None) -> None:
     time.sleep(2.0)
 
 
-def _read_single_metrics(csv_path: Path) -> tuple[int, int, float, float]:
-    """Return (total_rows, completed_rows, max_sim_s, total_dist_m) from delivery_manager CSV."""
+def _read_single_metrics(csv_path: Path, scenario: str | None = None) -> dict:
+    """Parse delivery_manager CSV and evaluate terminal completion, timing, and distance.
+
+    delivery_manager writes scenario_core.MissionController metrics with columns
+    ``task, status, t_submit, t_start, t_end, distance_m, ...`` (including QUEUED/ACTIVE rows).
+    A single-robot run is finished only when every expected task ID has reached a terminal
+    status, and passes only when every expected task matches its required outcome
+    (e.g. COMPLETED for deliveries and ACCESS_DENIED for unauthorized X1 in emergency).
+    """
+    expected = SINGLE_EXPECTED_OUTCOMES.get(scenario, {}) if scenario else {}
+    expected_deliveries = sum(1 for st in expected.values() if st == "COMPLETED")
     if not csv_path.is_file():
-        return 0, 0, 0.0, 0.0
-    rows = []
+        return {
+            "total_rows": 0,
+            "completed": 0,
+            "expected_deliveries": expected_deliveries,
+            "all_terminal": False,
+            "passed": False,
+            "sim_s": None,
+            "distance_m": 0.0,
+            "statuses": {},
+        }
     with open(csv_path, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
-    completed = sum(1 for r in rows if str(r.get("status", "")).lower() in ("completed", "done", "ok"))
-    sim_s = 0.0
+
+    statuses: dict[str, str] = {}
+    t_submits: list[float] = []
+    t_ends: list[float] = []
+    fallback_sim_s: list[float] = []
     dist_m = 0.0
     for r in rows:
-        for k in ("finish_s", "sim_s", "duration_s", "elapsed_s"):
-            if k in r and r[k]:
+        tid = str(r.get("task", "")).strip()
+        st = str(r.get("status", "")).strip().upper()
+        if tid:
+            statuses[tid] = st
+        for k in ("t_submit",):
+            if r.get(k) not in (None, "", "None"):
                 try:
-                    sim_s = max(sim_s, float(r[k]))
+                    t_submits.append(float(r[k]))
                 except ValueError:
                     pass
-        if "distance_m" in r and r["distance_m"]:
+        if r.get("t_end") not in (None, "", "None"):
+            try:
+                t_ends.append(float(r["t_end"]))
+            except ValueError:
+                pass
+        for k in ("finish_s", "sim_s", "duration_s", "elapsed_s"):
+            if r.get(k) not in (None, "", "None"):
+                try:
+                    fallback_sim_s.append(float(r[k]))
+                except ValueError:
+                    pass
+        if r.get("distance_m") not in (None, "", "None"):
             try:
                 dist_m += float(r["distance_m"])
             except ValueError:
                 pass
-    return len(rows), completed, round(sim_s, 1), round(dist_m, 1)
+
+    if t_ends:
+        t_start_ref = min(t_submits) if t_submits else 0.0
+        sim_s: float | None = round(max(0.0, max(t_ends) - t_start_ref), 1)
+    elif fallback_sim_s:
+        sim_s = round(max(fallback_sim_s), 1)
+    else:
+        sim_s = None
+
+    completed = sum(1 for st in statuses.values() if st == "COMPLETED")
+    if expected:
+        all_terminal = all(statuses.get(tid) in TERMINAL_STATUSES for tid in expected)
+        passed = all(statuses.get(tid) == exp_st for tid, exp_st in expected.items())
+    else:
+        all_terminal = bool(statuses) and all(st in TERMINAL_STATUSES for st in statuses.values())
+        passed = all_terminal and all(st == "COMPLETED" for st in statuses.values())
+
+    return {
+        "total_rows": len(rows),
+        "completed": completed,
+        "expected_deliveries": expected_deliveries or len(rows),
+        "all_terminal": all_terminal,
+        "passed": passed,
+        "sim_s": sim_s,
+        "distance_m": round(dist_m, 1),
+        "statuses": statuses,
+    }
 
 
 def _run_single(scenario: str, algorithm: str, controller: str, speed: float, timeout_s: float, headless: bool) -> dict:
@@ -111,7 +182,6 @@ def _run_single(scenario: str, algorithm: str, controller: str, speed: float, ti
         f"metrics_file:={metrics_csv}",
         f"history_file:={history_md}",
     ]
-    expected = SINGLE_EXPECTED_ROWS[scenario]
     t0 = time.time()
     status = "TIMEOUT"
     proc = None
@@ -122,16 +192,22 @@ def _run_single(scenario: str, algorithm: str, controller: str, speed: float, ti
                 if proc.poll() is not None:
                     status = "CRASHED"
                     break
-                n_rows, _, _, _ = _read_single_metrics(metrics_csv)
-                if n_rows >= expected:
-                    status = "PASS"
+                m = _read_single_metrics(metrics_csv, scenario=scenario)
+                if m["all_terminal"]:
+                    status = "PASS" if m["passed"] else "FAIL"
                     break
                 time.sleep(2.0)
         finally:
             wall_s = round(time.time() - t0, 1)
             _kill_proc_group(proc)
 
-    n_rows, completed, sim_s, dist_m = _read_single_metrics(metrics_csv)
+    m = _read_single_metrics(metrics_csv, scenario=scenario)
+    if status == "TIMEOUT" and m["all_terminal"]:
+        status = "PASS" if m["passed"] else "FAIL"
+    comp_str = f"{m['completed']}/{m['expected_deliveries']}"
+    if scenario == "emergency":
+        x1_st = m["statuses"].get("X1", "MISSING")
+        comp_str += f" (X1:{x1_st})"
     return dict(
         mode="single",
         scenario=scenario,
@@ -139,10 +215,10 @@ def _run_single(scenario: str, algorithm: str, controller: str, speed: float, ti
         controller=controller,
         allocator="n/a",
         status=status,
-        completed=f"{completed}/{expected}",
+        completed=comp_str,
         wall_s=wall_s,
-        sim_s=sim_s,
-        distance_m=dist_m,
+        sim_s=m["sim_s"],
+        distance_m=m["distance_m"],
     )
 
 
@@ -202,10 +278,12 @@ def _run_multi(scenario: str, algorithm: str, controller: str, allocator: str, s
         "rviz:=false",
     ]
     expected_done = MULTI_EXPECTED_DONE[scenario]
+    expected_rejected = 1 if scenario == "emergency" else 0
     t0 = time.time()
     status = "TIMEOUT"
     completed = 0
-    sim_s = 0.0
+    sim_s: float | None = None
+    distance_m: float | None = None
     proc = None
     client = _FleetClient()
     with open(log_path, "w", encoding="utf-8") as lf:
@@ -232,9 +310,18 @@ def _run_multi(scenario: str, algorithm: str, controller: str, allocator: str, s
                         break
                     st = client.latest
                     if st is not None and isinstance(st.get("summary"), dict):
-                        completed = int(st["summary"].get("completed_count", 0))
-                        sim_s = round(float(st.get("t", 0.0)), 1)
-                        if completed >= expected_done:
+                        summary = st["summary"]
+                        completed = int(summary.get("completed_count", 0))
+                        failed = int(summary.get("failed_count", 0))
+                        rejected = int(summary.get("rejected_count", 0))
+                        if "t" in st and st["t"] is not None:
+                            sim_s = round(float(st["t"]), 1)
+                        if "distance_m" in summary and summary["distance_m"] is not None:
+                            distance_m = round(float(summary["distance_m"]), 1)
+                        if failed > 0 and (completed + failed) >= expected_done:
+                            status = "FAIL"
+                            break
+                        if completed >= expected_done and rejected >= expected_rejected and failed == 0:
                             status = "PASS"
                             break
                     time.sleep(1.0)
@@ -253,8 +340,12 @@ def _run_multi(scenario: str, algorithm: str, controller: str, allocator: str, s
         completed=f"{completed}/{expected_done}",
         wall_s=wall_s,
         sim_s=sim_s,
-        distance_m=0.0,
+        distance_m=distance_m,
     )
+
+
+def _fmt_num(val: float | None) -> str:
+    return f"{val:.1f}" if isinstance(val, (int, float)) else "—"
 
 
 def _save_results(rows: list[dict]) -> None:
@@ -266,8 +357,10 @@ def _save_results(rows: list[dict]) -> None:
         w.writeheader()
         w.writerows(rows)
 
+    scenarios_run = ", ".join(dict.fromkeys(r["scenario"] for r in rows))
+    modes_run = ", ".join(dict.fromkeys(r["mode"] for r in rows))
     md = [
-        "# Live Gazebo Harmonic Timed Benchmark (All 3 Scenarios)",
+        f"# Live Gazebo Harmonic Timed Benchmark ({modes_run}: {scenarios_run})",
         "",
         "| Mode | Scenario | Planner | Controller | Allocator | Status | Completed | Wall Time (s) | Sim Time (s) | Distance (m) |",
         "|---|---|---|---|---|---|---:|---:|---:|---:|",
@@ -275,7 +368,7 @@ def _save_results(rows: list[dict]) -> None:
     for r in rows:
         md.append(
             f"| `{r['mode']}` | `{r['scenario']}` | `{r['algorithm']}` | `{r['controller']}` | `{r['allocator']}` | "
-            f"**{r['status']}** | {r['completed']} | {r['wall_s']:.1f} | {r['sim_s']:.1f} | {r['distance_m']:.1f} |"
+            f"**{r['status']}** | {r['completed']} | {_fmt_num(r['wall_s'])} | {_fmt_num(r['sim_s'])} | {_fmt_num(r['distance_m'])} |"
         )
     (RESULTS_DIR / "GAZEBO_BENCHMARK.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 

@@ -303,6 +303,7 @@ class Navigator:
         self.index = 0
         self.blocked_for = 0.0
         self.best_index, self.stall_for = 0, 0.0
+        self.fallback_for, self.in_fallback = 0.0, False
 
     def step(self, pose, front_min=None, scan=None, rear_scan=None, rear_ok=False):
         """One control cycle. Returns (v, w, status)."""
@@ -341,6 +342,9 @@ class Navigator:
                 front_min = float("inf")
         if (self.stop_distance > 0 and front_min is not None
                 and front_min < self.stop_distance and v > 0.0):
+            # Do not penalize RL stall timer while legally waiting for a front obstacle
+            if self.mode in ("ddqn", "ppo") and self.stall_for > 0.0:
+                self.stall_for = max(0.0, self.stall_for - self.dt)
             self.blocked_for += self.dt
             if self.blocked_for >= self.blocked_limit_s:
                 return 0.0, 0.0, "failed_blocked"

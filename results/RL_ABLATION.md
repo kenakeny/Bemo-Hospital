@@ -14,7 +14,7 @@ Fixes applied to all `v3` trainers: (1) restored safe reverse as action 7 in `DD
 | `ddqn_v3_safe` | 70.0% | 23.3% | 46.24 | **62.96** |
 | `ppo_v3_optuna` | 76.7% | 23.3% | 53.03 | **70.30** |
 
-## 2. Full Simulator Ablation (`run_scenarios.py`, 180-Ray LiDAR)
+## 2. Offline Kinematic Simulator Ablation (`tools/run_scenarios.py`, 180-Ray LiDAR; not live Gazebo)
 
 | Variant | Runtime Shield | Scenario | Completed | Sim Time (s) | Distance (m) | Collision (s) | Pursuit Takeover (%) |
 |---|---|---|---:|---:|---:|---:|---:|

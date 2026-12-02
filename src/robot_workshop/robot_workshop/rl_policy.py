@@ -127,7 +127,7 @@ def default_model_path(algo: str) -> str:
     """Locate bemo_<algo>.npz in ROS 2 share dir or workspace source tree."""
     fname = f"bemo_{algo}.npz"
     env_override = os.environ.get(f"BEMO_{algo.upper()}_MODEL")
-    if env_override and os.path.isfile(env_override):
+    if env_override:
         return env_override
     try:
         from ament_index_python.packages import get_package_share_directory
@@ -162,14 +162,14 @@ class RLPolicyController:
                 f"RL model weights not found at {self.model_path}. "
                 f"Train first with: python tools/train_rl.py --algo {algo}"
             )
-        data = np.load(self.model_path)
         self.layers: list[tuple[np.ndarray, np.ndarray]] = []
-        i = 0
-        while f"w{i}" in data:
-            self.layers.append(
-                (np.asarray(data[f"w{i}"], dtype=np.float32), np.asarray(data[f"b{i}"], dtype=np.float32))
-            )
-            i += 1
+        with np.load(self.model_path) as data:
+            i = 0
+            while f"w{i}" in data:
+                self.layers.append(
+                    (np.asarray(data[f"w{i}"], dtype=np.float32), np.asarray(data[f"b{i}"], dtype=np.float32))
+                )
+                i += 1
         if not self.layers:
             raise ValueError(f"No weight matrices (w0, b0, ...) found in {self.model_path}")
         self.obs_dim = int(self.layers[0][0].shape[1])
