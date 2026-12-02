@@ -39,3 +39,7 @@ Desktop.ini
 *.bak
 *.backup.*
 DEBUG_NOTES.md
+CODEBASE_AUDIT.md
+FIX_PLAN.md
+FIX_RESULTS.md
+results/*.db
