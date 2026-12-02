@@ -1,0 +1,2 @@
+mode,scenario,algorithm,controller,allocator,status,completed,wall_s,sim_s,distance_m
+multi_3x,static,astar,ppo,pso,PASS,4/4,221.5,0.0,0.0

@@ -674,7 +674,9 @@ class PeerSafetyGuard:
                     blocking.append(b)
 
         must_break = any(
-            (b.priority > my_priority) or (b.priority == my_priority and robot_id > b.robot_id)
+            (b.priority == 0)
+            or (b.priority > my_priority)
+            or (b.priority == my_priority and robot_id > b.robot_id)
             for b in blocking
         )
         if not must_break:
@@ -857,6 +859,9 @@ class SwarmFleet:
         self.beacons: dict[str, FleetBeacon] = {}
         self.reservations: dict[str, CorridorReservation] = {}
         self.assigned_queues: dict[str, list[DeliveryTask]] = {rid: [] for rid in self.robot_ids}
+        self._task_specs: dict[str, DeliveryTask] = {}
+        self._retried_tasks: set[str] = set()
+        self._carried_by: dict[str, str] = {}
         self.pending_tasks: list[DeliveryTask] = []
         self.assignments_log: list[TaskAssignment] = []
         self.rejected: list[tuple[str, str]] = []
@@ -906,6 +911,9 @@ class SwarmFleet:
             for qt in ctrl.queue.snapshot():
                 dur, end_xy = estimate_task_duration(end_xy, qt, self.speed)
                 rem_s += dur
+            for qt in self.assigned_queues[rid]:
+                dur, end_xy = estimate_task_duration(end_xy, qt, self.speed)
+                rem_s += dur
             states[rid] = {"pose": Pose(end_xy[0], end_xy[1], pose.theta), "remaining_s": rem_s}
         return states
 
@@ -931,7 +939,12 @@ class SwarmFleet:
             best_ctrl.metrics[interrupted.task_id]["status"] = "PREEMPTED"
             best_ctrl.metrics[interrupted.task_id]["t_paused"] = t
         best_ctrl.active, best_ctrl.nav, best_ctrl.state = None, None, "idle"
-        self.pending_tasks.append(interrupted)
+        if interrupted.pickup and interrupted.stage == "delivery":
+            # Item is already physically on board best_rid: keep delivery pinned to its carrier.
+            self._carried_by[interrupted.task_id] = best_rid
+            self.assigned_queues[best_rid].append(interrupted)
+        else:
+            self.pending_tasks.append(interrupted)
         self.preemptions += 1
         self._emit(t, "FLEET_PREEMPT", best_rid, f"preempted {interrupted.task_id} for {urgent_task.task_id}")
 
@@ -943,6 +956,7 @@ class SwarmFleet:
             self.t = float(t)
         outcomes: list[tuple[str, bool, str]] = []
         accepted = 0
+        has_emergency = False
         for item in tasks:
             task = DeliveryTask.from_dict(item) if isinstance(item, dict) else item
             if task.task_id in self.known_ids:
@@ -958,22 +972,34 @@ class SwarmFleet:
                 self._emit(self.t, "ACCESS_DENIED", task.task_id, denial)
                 continue
             self.known_ids.add(task.task_id)
+            if task.priority >= 5:
+                has_emergency = True
             self._preempt_for_emergency(task, self.t)
             self.pending_tasks.append(task)
             accepted += 1
             outcomes.append((task.task_id, True, "accepted"))
             self._emit(self.t, "ACCEPTED", task.task_id, f"priority {task.priority}, auth {task.authorization}")
         if accepted > 0:
-            self.reallocate(self.t)
+            self.reallocate(self.t, reshuffle=has_emergency)
         return outcomes
 
-    def reallocate(self, t: float | None = None) -> PSOResult | None:
+    def _is_pinned_to_carrier(self, tk: DeliveryTask, rid: str) -> bool:
+        return self._carried_by.get(tk.task_id) == rid or bool(tk.pickup and tk.stage == "delivery")
+
+    def reallocate(self, t: float | None = None, reshuffle: bool = False) -> PSOResult | None:
         if t is not None:
             self.t = float(t)
         pool = list(self.pending_tasks)
-        for rid in self.robot_ids:
-            pool.extend(self.assigned_queues[rid])
-            self.assigned_queues[rid].clear()
+        if reshuffle:
+            for rid in self.robot_ids:
+                pinned: list[DeliveryTask] = []
+                for tk in self.assigned_queues[rid]:
+                    if self._is_pinned_to_carrier(tk, rid):
+                        self._carried_by[tk.task_id] = rid
+                        pinned.append(tk)
+                    else:
+                        pool.append(tk)
+                self.assigned_queues[rid] = pinned
         self.pending_tasks.clear()
         if not pool:
             return None
@@ -984,6 +1010,11 @@ class SwarmFleet:
         by_id = {tk.task_id: tk for tk in pool}
         for tid, rid in res.assignments.items():
             tk = by_id[tid]
+            self._task_specs[tid] = DeliveryTask(
+                task_id=tk.task_id, pickup=tk.pickup, destination=tk.destination,
+                priority=tk.priority, authorization=tk.authorization,
+                payload=tk.payload, stage="pickup" if tk.pickup else "delivery",
+            )
             self.assigned_queues[rid].append(tk)
             self.assignments_log.append(TaskAssignment(tid, rid, tk.priority, res.best_fitness, res.iterations, self.t, res.allocator))
         for rid in self.robot_ids:
@@ -992,6 +1023,39 @@ class SwarmFleet:
         self._emit(self.t, "PSO_ALLOCATED" if res.allocator == "pso" else "ALLOCATED",
                    res.allocator, f"assigned {len(res.assignments)} tasks, fit={res.best_fitness:.1f}")
         return res
+
+    def _reassign_failed_pickup(self, failed_rid: str, task_id: str, t: float) -> bool:
+        """Give an idle peer one retry if a robot failed before picking up the item."""
+        if task_id in self._retried_tasks or task_id not in self._task_specs:
+            return False
+        spec = self._task_specs[task_id]
+        idle_peers = [
+            pid for pid in self.robot_ids
+            if pid != failed_rid
+            and self.controllers[pid].active is None
+            and self.controllers[pid].state != "dwell"
+            and not len(self.controllers[pid].queue)
+            and not self.assigned_queues[pid]
+        ]
+        if not idle_peers:
+            return False
+        best_peer = min(
+            idle_peers,
+            key=lambda pid: estimate_task_duration((self.poses[pid].x, self.poses[pid].y), spec, self.speed)[0],
+        )
+        self._retried_tasks.add(task_id)
+        fctrl = self.controllers[failed_rid]
+        if task_id in fctrl.failed:
+            fctrl.failed.remove(task_id)
+        fresh = DeliveryTask(
+            task_id=spec.task_id, pickup=spec.pickup, destination=spec.destination,
+            priority=spec.priority, authorization=spec.authorization,
+            payload=spec.payload, stage="pickup" if spec.pickup else "delivery",
+        )
+        self.assigned_queues[best_peer].insert(0, fresh)
+        self._dispatch_if_idle(best_peer, t)
+        self._emit(t, "FAILOVER_RETRY", best_peer, f"reassigned pre-pickup failed {task_id} from {failed_rid}")
+        return True
 
     def _dispatch_if_idle(self, rid: str, t: float) -> None:
         ctrl = self.controllers[rid]
@@ -1031,7 +1095,11 @@ class SwarmFleet:
         # Refresh prioritized path penalty right before planning or replanning.
         if ctrl.active is not None and (ctrl.nav is None or t >= ctrl.next_replan_t):
             ctrl.extra_penalty = self._peer_penalty_for(robot_id, ctrl.active.priority)
+        prev_tid = ctrl.active.task_id if ctrl.active is not None else None
+        prev_stage = ctrl.active.stage if ctrl.active is not None else None
         v_raw, w_raw = ctrl.step(t, pose, scan, rear_scan=rear_scan, peer_xys=peer_xys)
+        if prev_tid is not None and prev_stage == "pickup" and prev_tid in ctrl.failed:
+            self._reassign_failed_pickup(robot_id, prev_tid, t)
 
         prio = ctrl.active.priority if ctrl.active is not None else 0
         res = self.doorways.build_reservation(

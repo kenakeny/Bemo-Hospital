@@ -650,3 +650,107 @@ class TestSwarmFleet:
             assert res["ok"]
             max_abs_y = float(np.max(np.abs(res["path_xy"][:, 1])))
             assert max_abs_y >= 0.45
+
+
+def test_failed_pickup_retry_visits_pickup_and_preserves_payload():
+    """Retry after a pre-pickup failure must preserve payload and restart at pickup stage."""
+    grid, info = _synthetic_corridor_map()
+    fleet = SwarmFleet(grid, info, robot_ids=("bemo_1", "bemo_2"))
+    task = DeliveryTask.from_dict({
+        "id": "S3", "pickup": "Emergency", "destination": "Pharmacy",
+        "priority": 1, "authorization": 1, "payload": "blood_pack",
+    })
+    fleet._task_specs["S3"] = task
+    fleet.controllers["bemo_1"].failed.append("S3")
+
+    reassigned = fleet._reassign_failed_pickup("bemo_1", "S3", t=10.0)
+    assert reassigned is True
+    assert "S3" not in fleet.controllers["bemo_1"].failed
+
+    c2 = fleet.controllers["bemo_2"]
+    queued = c2.queue.snapshot()
+    assert len(queued) == 1
+    assert queued[0].task_id == "S3"
+    assert queued[0].stage == "pickup"
+    assert queued[0].target == "Emergency"
+    assert queued[0].payload == "blood_pack"
+
+    # Pop into active (as MissionController.step does) and trace pickup (Emergency) -> delivery (Pharmacy) -> completed.
+    c2.active = c2.queue.pop()
+    c2.metrics["S3"] = {"task_id": "S3", "status": "ACTIVE", "t_start": 10.0, "preemptions": 0, "wait_s": 0.0, "distance_m": 0.0}
+    c2._arrive()
+    assert c2.active is not None
+    assert c2.active.stage == "delivery"
+    assert c2.active.target == "Pharmacy"
+    c2.state = "idle"
+    c2._arrive()
+    assert "S3" in c2.completed
+    evs = [ev for _, ev, tid, _ in c2.events if tid == "S3"]
+    assert "PICKED_UP" in evs and "COMPLETED" in evs
+    assert evs.index("PICKED_UP") < evs.index("COMPLETED")
+
+
+def test_post_pickup_emergency_preemption_stays_with_original_carrier():
+    """Once a robot has picked up an item, preemption/reallocation/work-stealing cannot transfer it."""
+    grid, info = _synthetic_corridor_map()
+    fleet = SwarmFleet(grid, info, robot_ids=("bemo_1", "bemo_2"))
+    # bemo_1 already picked up R1 (stage == "delivery"); bemo_2 is also busy on R2.
+    t1 = DeliveryTask("R1", destination="Ward", priority=1, authorization=1, pickup="Pharmacy", payload="insulin", stage="delivery")
+    t2 = DeliveryTask("R2", destination="Reception", priority=2, authorization=1, pickup="Laboratory", stage="pickup")
+    fleet.controllers["bemo_1"].active = t1
+    fleet.controllers["bemo_2"].active = t2
+    fleet.known_ids.update({"R1", "R2"})
+
+    # Submit priority-5 emergency -> must preempt lower-priority bemo_1, keeping R1 pinned to bemo_1.
+    urgent = DeliveryTask.from_dict({
+        "id": "U1", "pickup": "Emergency", "destination": "ICU", "priority": 5, "authorization": 2,
+    })
+    fleet.submit_task(urgent, t=20.0)
+
+    # R1 must NOT be assigned to bemo_2 even if reallocate(reshuffle=True) runs when bemo_2 is idle.
+    assert any(tk.task_id == "R1" for tk in fleet.assigned_queues["bemo_1"])
+    assert not any(tk.task_id == "R1" for tk in fleet.assigned_queues["bemo_2"])
+    fleet.controllers["bemo_2"].active = None
+    fleet.controllers["bemo_2"].state = "idle"
+    fleet.reallocate(t=25.0, reshuffle=True)
+    assert any(tk.task_id == "R1" for tk in fleet.assigned_queues["bemo_1"])
+    assert not any(tk.task_id == "R1" for tk in fleet.assigned_queues["bemo_2"])
+
+    # After bemo_1 finishes U1, bemo_1 itself resumes R1 in delivery stage and completes it.
+    c1 = fleet.controllers["bemo_1"]
+    c1.active = None
+    c1.state = "idle"
+    while len(c1.queue):
+        c1.queue.pop()
+    fleet._dispatch_if_idle("bemo_1", t=50.0)
+    queued_c1 = c1.queue.snapshot()
+    assert len(queued_c1) == 1
+    assert queued_c1[0].task_id == "R1"
+    assert queued_c1[0].stage == "delivery"
+    assert queued_c1[0].payload == "insulin"
+    c1.active = c1.queue.pop()
+    c1.metrics["R1"] = {"task_id": "R1", "status": "ACTIVE", "t_start": 50.0, "preemptions": 0, "wait_s": 0.0, "distance_m": 0.0}
+    c1._arrive()
+    assert "R1" in c1.completed
+    assert "R1" not in fleet.controllers["bemo_2"].completed
+
+
+def test_normal_order_does_not_reshuffle_existing_queues():
+    """Submitting a normal (priority < 5) order assigns only the new order without reshuffling peers."""
+    grid, info = _synthetic_corridor_map()
+    fleet = SwarmFleet(grid, info, robot_ids=("bemo_1", "bemo_2"))
+    # Both robots are active and bemo_1 already has Q1 queued.
+    fleet.controllers["bemo_1"].active = DeliveryTask("A1", destination="Ward", priority=1, pickup="Pharmacy", stage="pickup")
+    fleet.controllers["bemo_2"].active = DeliveryTask("A2", destination="Reception", priority=1, pickup="Laboratory", stage="pickup")
+    q1 = DeliveryTask.from_dict({"id": "Q1", "pickup": "Emergency", "destination": "Pharmacy", "priority": 1})
+    fleet.assigned_queues["bemo_1"].append(q1)
+    fleet.known_ids.update({"A1", "A2", "Q1"})
+
+    # Submit one new normal order N1 -> Q1 must stay in bemo_1's queue (no reshuffling).
+    ok, _ = fleet.submit_task({"id": "N1", "pickup": "Ward", "destination": "Laboratory", "priority": 2}, t=15.0)
+    assert ok is True
+    assert any(tk.task_id == "Q1" for tk in fleet.assigned_queues["bemo_1"])
+    assert not any(tk.task_id == "Q1" for tk in fleet.assigned_queues["bemo_2"])
+    assert any(tk.task_id == "N1" for q in fleet.assigned_queues.values() for tk in q)
+
+

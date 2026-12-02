@@ -1,0 +1,13 @@
+scenario,controller,completed,failed,rejected,makespan_s,throughput_per_min,min_peer_clearance_m,peer_contact_s,static_contact_s,person_contact_s,total_col_s,zone_s,deadlocks,yields,wall_s
+concurrent_static,pursuit,6,0,0,265.5,1.36,0.26,0.0,0.0,0.0,0.0,0.0,0,353,72.1
+concurrent_static,pid,6,0,0,164.9,2.18,0.16,0.0,0.0,0.0,0.0,0.0,0,435,46.9
+concurrent_static,ddqn,6,0,0,1045.6,0.34,0.1,0.0,0.0,0.0,0.0,0.0,0,416,202.0
+concurrent_static,ppo,6,0,0,1035.8,0.35,0.1,0.0,0.0,0.0,0.0,0.0,2,394,186.0
+concurrent_dynamic,pursuit,6,0,0,1010.6,0.36,0.1,0.0,0.0,0.0,0.0,0.0,71,1149,251.1
+concurrent_dynamic,pid,6,0,0,186.4,1.93,0.31,0.0,0.0,0.0,0.0,0.0,4,701,62.7
+concurrent_dynamic,ddqn,6,0,0,245.5,1.47,0.1,0.0,0.0,10.0,10.0,0.0,9,1577,71.9
+concurrent_dynamic,ppo,6,0,0,187.1,1.92,0.46,0.0,0.0,0.0,0.0,0.0,1,608,57.2
+concurrent_emergency,pursuit,7,0,1,267.6,1.57,0.27,0.0,0.0,0.0,0.0,0.0,1,623,71.4
+concurrent_emergency,pid,7,0,1,124.3,3.38,0.22,0.0,0.0,0.0,0.0,0.0,0,369,38.6
+concurrent_emergency,ddqn,7,0,1,132.7,3.17,0.22,0.0,0.0,0.0,0.0,0.0,0,398,32.9
+concurrent_emergency,ppo,6,1,1,1074.3,0.34,0.1,0.0,0.0,0.0,0.0,0.0,2,158,138.3

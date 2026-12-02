@@ -194,6 +194,7 @@ def run_fleet_scenario(
     speed: float = 0.30,
     t_max: float = 1500.0,
     seed: int = 42,
+    controller: str | None = None,
 ) -> dict[str, Any]:
     """Run ``scenario_name`` with ``num_robots`` (1 or 3) using ``SwarmFleet``."""
     spec = MULTI_SCENARIOS[scenario_name]
@@ -203,13 +204,14 @@ def run_fleet_scenario(
     robot_ids = DEFAULT_ROBOT_IDS[:num_robots]
     docks = {rid: DEFAULT_DOCK_POSES[rid] for rid in robot_ids}
     scheduler = DiscretePSOScheduler(nominal_speed=speed, seed=seed)
+    ctrl_name = controller or rs.CONTROLLER
     fleet = SwarmFleet(
         grid,
         info,
         robot_ids=robot_ids,
         dock_poses=docks,
         scheduler=scheduler,
-        controller_kwargs={"algorithm": algorithm, "speed": speed, "dt": DT, "controller": rs.CONTROLLER},
+        controller_kwargs={"algorithm": algorithm, "speed": speed, "dt": DT, "controller": ctrl_name},
     )
 
     pending = sorted([(float(ts), dict(td)) for ts, td in spec["tasks"]], key=lambda item: item[0])
