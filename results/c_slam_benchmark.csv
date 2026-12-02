@@ -1,0 +1,4 @@
+impl,steps,total_ms,match_ms,map_ms,post_ms,ms_per_scan,hz,speedup_vs_py,pos_rmse_m,ang_rmse_deg,map_cell_acc_pct,map_f1,explored_m2
+Python (PySlam),180,89061.24,83111.96,5657.47,281.55,494.785,2.0,1.0,0.5842,8.81,87.87,0.2897,167.59
+C11 (ctypes),180,223.4,186.22,9.54,9.08,1.241,805.7,398.7,0.5842,8.81,87.87,0.2897,167.59
+Pure C11 (standalone CLI),180,140.36,128.88,6.9,4.51,0.78,1282.4,634.5,0.5842,8.81,87.87,0.2897,167.59
