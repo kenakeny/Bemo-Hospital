@@ -27,8 +27,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from .hospital_nav_core import DEFAULT_ALGORITHM, Navigator, despeckle, find_place, plan_route
-from .motion import ROBOT, Pose
-from .restricted_zones import RESTRICTED_ZONES, access_denial, has_access, zones_containing
+from .motion import ROBOT
+from .restricted_zones import access_denial, zones_containing
 from .task_queue import DeliveryTask, PriorityTaskQueue, should_preempt
 
 LASER_X = 0.30                  # front laser_link sits 0.30 m ahead of base_footprint (bemo.urdf.xacro)
@@ -872,6 +872,6 @@ class MissionController:
                          "no progress for 8 s (rear blocked or unavailable): replanning in place")
                 self._replan("no progress for 8 s with rear blocked or unavailable")
             return 0.0, 0.0
-        if os.environ.get("BEMO_RL_SHIELD", "1") == "0":
-            return v, w
+        if self.controller in ("ddqn", "ppo") and os.environ.get("BEMO_RL_SHIELD", "1") == "0":
+            return v, w   # raw-policy ablation: the switch only turns off the RL safety layer
         return self.wall_guard(pose, v, w)

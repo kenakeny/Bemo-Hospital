@@ -43,12 +43,11 @@ class DeliveryManager(Node):
         super().__init__("delivery_manager")
         declare = self.declare_parameter
         declare("algorithm", DEFAULT_ALGORITHM)           # astar | dijkstra | astar8 | dijkstra8
-        declare("controller", "pursuit")        # pursuit | pid
-        declare("smooth", False),
-        declare("speed", 0.35),
-        declare("lookahead", 0.70)      
+        declare("controller", "pursuit")        # pursuit | pid | ddqn | ppo
+        declare("smooth", False)
+        declare("speed", 0.35)
+        declare("lookahead", 0.70)
         declare("robot_radius", 0.40)
-        declare("unknown_is_obstacle", True)    # kept for compatibility; always true now
         declare("goal_tolerance", 0.20)
         declare("stop_distance", 0.50)
         declare("blocked_replan_s", 6.0)

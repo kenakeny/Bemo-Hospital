@@ -1,7 +1,5 @@
 """Tests for the mission logic (no ROS)."""
 import math
-import os
-import sys
 from types import SimpleNamespace
 import unittest
 

@@ -28,7 +28,6 @@ def test_boxes_keep_clear_of_places_and_each_other():
 
 
 def test_every_open_department_is_still_reachable_with_the_boxes_in_place():
-    import numpy as np
     from robot_workshop.grid_tools import world_to_grid
     grid, info, boxes = _boxes(11, 10)
     cluttered = grid.copy()

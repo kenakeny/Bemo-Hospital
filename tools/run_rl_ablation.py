@@ -40,7 +40,6 @@ from robot_workshop.rl_policy import (  # noqa: E402
     NUM_DDQN_ACTIONS,
     OBS_DIM,
     RLPolicyController,
-    build_observation,
     ddqn_action_to_vw,
     ppo_action_to_vw,
 )

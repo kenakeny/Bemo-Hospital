@@ -19,7 +19,7 @@ import numpy as np
 from .astar import search
 from .controllers import (cross_track_error, find_lookahead,
                           make_heading_controller, make_pure_pursuit)
-from .grid_tools import (grid_to_world, inflate, to_binary_obstacle_map,
+from .grid_tools import (grid_to_world, to_binary_obstacle_map,
                          world_to_grid)
 from .motion import Pose
 from .path_tools import (clearance_penalty, line_is_free, resample, search8, shorten_path)
@@ -187,7 +187,7 @@ def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True
         if free is None:
             out["message"] = (
                 "the %s (%.2f, %.2f) has no free cell within %.1f m (%s). Explore that "
-                "area with SLAM first, or try -p unknown_is_obstacle:=false"
+                "area with SLAM first"
                 % (label, x, y, reach, facts))
             return out
         cells[label] = free
@@ -334,6 +334,7 @@ class Navigator:
                 self._rl_hold = 0
                 pursuit = make_pure_pursuit(self.lookahead, self.speed, turn_gain=self.TURN_GAIN)
                 v, w, self.index = pursuit(pose, self.path, self.index)
+                self.controller.prev_v = v   # the policy's next observation sees the speed pursuit drove at
                 w_lim = self.max_angular
             else:
                 # shortcut: fixed 2-tick hold assumes 20 Hz control (dt=0.05 s); derive from dt if rate changes

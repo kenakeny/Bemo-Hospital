@@ -27,7 +27,6 @@ from robot_workshop.motion import Pose  # noqa: E402
 from robot_workshop.swarm_core import (  # noqa: E402
     DEFAULT_DOCK_POSES,
     DEFAULT_ROBOT_IDS,
-    DiscretePSOScheduler,
     _extract_robot_init,
     _greedy_priority_distance,
     decode_assignment,

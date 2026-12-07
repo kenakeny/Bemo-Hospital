@@ -2,8 +2,8 @@
 """Fast offline hospital RL environment for training Double DQN and PPO.
 
 Reuses the exact saved hospital map, ground-truth collision geometry, walking staff,
-restricted zones, and A* global routes from run_scenarios.py, with a fast sector-aligned
-raycaster (~25x faster than 180-ray full scan) and Gaussian LiDAR noise for sim-to-real.
+restricted zones, and A* global routes from run_scenarios.py, with a fast vectorised
+raycaster and Gaussian LiDAR noise for sim-to-real.
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ from robot_workshop.motion import Pose, slew, step as motion_step  # noqa: E402
 from robot_workshop.rl_policy import (  # noqa: E402
     FRONT_FOV,
     MAX_LIDAR_RANGE,
-    OBS_DIM,
     REAR_FOV,
     RL_LOOKAHEAD,
     RL_MAX_SPEED,
@@ -36,6 +35,7 @@ from robot_workshop.rl_policy import (  # noqa: E402
 from robot_workshop.scenario_core import LASER_X, REAR_LASER_X, Scan  # noqa: E402
 
 TRAIN_PLACES = ("Pharmacy", "Ward", "Laboratory", "Reception", "Emergency")
+ROUTE_ALGORITHM = DEFAULT_ALGORITHM   # the shipped models were trained on "astar" routes (see retrain_035/train_shipped.py)
 
 
 class HospitalRLEnv:
@@ -90,7 +90,7 @@ class HospitalRLEnv:
                     True,
                     authorization=1,
                     smooth=False,
-                    algorithm=DEFAULT_ALGORITHM,
+                    algorithm=ROUTE_ALGORITHM,
                 )
                 if res["ok"] and len(res["path_xy"]) >= 5:
                     path = np.asarray(res["path_xy"], dtype=np.float64)

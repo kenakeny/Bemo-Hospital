@@ -28,7 +28,6 @@ from robot_workshop.grid_tools import GridInfo                          # noqa: 
 from robot_workshop.hospital_nav_core import (PLACES, Navigator,        # noqa: E402
                                               plan_route, summarize)
 from robot_workshop.motion import ROBOT, Pose, step                    # noqa: E402
-from robot_workshop.restricted_zones import RESTRICTED_ZONES           # noqa: E402
 
 RES = 0.05
 OFFX, OFFY = mw.SPAWN   # map = world - spawn (the dock, 1.5 / 7.0)

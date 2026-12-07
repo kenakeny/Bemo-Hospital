@@ -20,7 +20,7 @@ import numpy as np
 
 from .hospital_nav_core import DEFAULT_ALGORITHM, find_place
 from .motion import ROBOT, Pose
-from .restricted_zones import access_denial, zone_for_place
+from .restricted_zones import access_denial
 from .scenario_core import MissionController, Scan
 from .task_queue import DeliveryTask, should_preempt
 
