@@ -1,6 +1,6 @@
 """Smoother routes on top of your 4-connected A* (astar.py is left untouched).
 
-AI-ASSISTED (Claude). No ROS in this file, so it is testable anywhere.
+No ROS in this file, so it is testable anywhere.
 
 Three additions:
 

@@ -36,6 +36,8 @@ class ScenarioRunner(Node):
         if self.pub.get_subscription_count() == 0:
             return                                  # delivery manager not up yet
         now = self.get_clock().now().nanoseconds * 1e-9
+        if now == 0.0:
+            return                                  # waiting for /clock (use_sim_time)
         if self.t0 is None:
             self.t0 = now + float(self.get_parameter("start_delay_s").value)
         while self.pending and self.pending[0][0] + self.t0 <= now:

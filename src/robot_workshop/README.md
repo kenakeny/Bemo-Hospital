@@ -67,19 +67,16 @@ Authorization is independent of priority. Level `1` is ordinary access, level
 Authorization `0` is the explicit unrestricted override. For each task, A*
 overlays unauthorized rooms as blocked cells without changing the SLAM map.
 
-Start Gazebo and SLAM first:
+One launch starts Gazebo, the saved map and the task manager. From the
+`student_ws` directory:
 
 ```bash
-ros2 launch bemo_control spawn.launch.py obstacle_scenario:=dynamic
-ros2 launch arc_nav slam.launch.py
+ros2 launch robot_workshop delivery_scenario.launch.py \
+  scenario:=dynamic auto_tasks:=false history_file:=$PWD/task_history.md
 ```
 
-From the `student_ws` directory, start the task manager in a third terminal:
-
-```bash
-ros2 launch robot_workshop delivery_manager.launch.py \
-  history_file:=$PWD/task_history.md
-```
+`auto_tasks:=false` means BEMO waits for you, so the two orders below are the
+only work it gets.
 
 Submit a routine medication delivery:
 

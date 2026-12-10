@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """obstacle_mover - walk the hospital's moving people along their fixed routes.
 
-AI-ASSISTED (Claude): node scaffolding. The motion maths is in agent_model.py.
+node scaffolding. The motion maths is in agent_model.py.
 
 Two ways to move the people (parameter motion_mode)
     pose      (default) every tick this node tells Gazebo where each person must stand
@@ -178,6 +178,10 @@ class ObstacleMover(Node):
 
     def tick(self):
         now = self.get_clock().now()
+        if now.nanoseconds == 0:
+            return
+        if self.t_node.nanoseconds == 0:
+            self.t_node = now
         if self.t_start is None:
             delay = float(self.get_parameter("autostart_delay_s").value)
             if delay >= 0.0 and (now - self.t_node).nanoseconds * 1e-9 >= delay:

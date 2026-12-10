@@ -1,6 +1,6 @@
 """Offline tests for the motion model (no ROS, no Gazebo needed).
 
-AI-ASSISTED (Claude). Run from the package folder:
+Run from the package folder:
     python3 -m unittest discover -s test -v
 """
 import math

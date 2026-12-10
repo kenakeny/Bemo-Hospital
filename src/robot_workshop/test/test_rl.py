@@ -265,3 +265,22 @@ def test_navigator_rl_uses_fixed_lookahead(tmp_path):
         nav.controller = lambda pose, target, *a, **kw: (targets.append(target), (0.2, 0.0))[1]
         nav.step(Pose(0.0, 0.0, 0.0), front_min=2.0, scan=sc, rear_scan=sc, rear_ok=True)
         assert math.isclose(float(targets[0][0]), RL_LOOKAHEAD, abs_tol=1e-6)
+
+
+def test_hybrid_hands_over_to_rl_only_when_stalled_in_a_tight_spot(tmp_path):
+    """Lab 9 rule: pursuit drives; RL gets HANDOVER_S when stuck (< STALL_M in STALL_S) with a tight front."""
+    weights = tmp_path / "ddqn.npz"
+    _save_dummy_npz(weights, out_dim=NUM_DDQN_ACTIONS)
+    nav = Navigator(speed=0.35, controller="hybrid_ddqn", stop_distance=0.0, rl_model_path=str(weights))
+    nav.set_path(np.array([[x, 0.0] for x in np.arange(0.0, 5.0, 0.05)]))
+    pose, scan = Pose(0.5, 0.0, 0.0), _dummy_scan(2.0)
+    ticks = int(nav.STALL_S / nav.dt) + 2
+    for _ in range(ticks):                      # stuck but the front is open: pursuit keeps driving
+        nav.step(pose, front_min=2.0, scan=scan, rear_scan=scan, rear_ok=True)
+    assert nav.handovers == 0 and not nav.in_fallback
+    for _ in range(ticks):                      # stuck with the front tight: hand over once
+        nav.step(pose, front_min=0.40, scan=scan, rear_scan=scan, rear_ok=True)
+    assert nav.handovers == 1 and nav.in_fallback
+    for _ in range(int(nav.HANDOVER_S / nav.dt) + 1):   # RL keeps control for HANDOVER_S, then pursuit is back
+        nav.step(Pose(0.5, 0.0, 0.0), front_min=2.0, scan=scan, rear_scan=scan, rear_ok=True)
+    assert not nav.in_fallback

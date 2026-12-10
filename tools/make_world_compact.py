@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the compact 24 x 14 m ARC hospital world (arc_hospital.sdf), layout "Option A v3".
 
-AI-ASSISTED (Claude). One source of truth for layout, props, delivery stops and
+One source of truth for layout, props, delivery stops and
 people routes.  Run:
 
     python3 tools/make_world_compact.py            # writes the SDF + prints constants

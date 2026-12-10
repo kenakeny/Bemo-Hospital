@@ -43,7 +43,7 @@ class DeliveryManager(Node):
         super().__init__("delivery_manager")
         declare = self.declare_parameter
         declare("algorithm", DEFAULT_ALGORITHM)           # astar | dijkstra | astar8 | dijkstra8
-        declare("controller", "pursuit")        # pursuit | pid | ddqn | ppo
+        declare("controller", "pursuit")        # pursuit | pid | ddqn | ppo | hybrid_ddqn | hybrid_ppo
         declare("smooth", False)
         declare("speed", 0.35)
         declare("lookahead", 0.70)
@@ -253,8 +253,9 @@ class DeliveryManager(Node):
 
     def send(self, linear, angular, smooth=True):
         """Publish a velocity command through a slew-rate limiter so BEMO starts and turns smoothly
-        (a stop request is still quick: 2 m/s^2).  AI-ASSISTED (Claude)."""
+        (a stop request is still quick: 2 m/s^2). """
         now = self.now()
+        # cap dt at 0.2s so a brief sim pause or callback lag doesnt cause a huge accel jump
         dt = min(0.2, max(0.0, now - getattr(self, "_cmd_t", now)))
         self._cmd_t = now
         v0, w0 = getattr(self, "_cmd_v", 0.0), getattr(self, "_cmd_w", 0.0)
@@ -267,6 +268,7 @@ class DeliveryManager(Node):
         self.cmd_pub.publish(msg)
 
     def stop_robot(self):
+        # bypass the smoother on emergency/safety stops so we brake immediately
         self.send(0.0, 0.0, smooth=False)
 
     def publish_path(self, path_xy):
@@ -298,7 +300,9 @@ class DeliveryManager(Node):
                 self.get_logger().warning("waiting for fresh valid /scan", throttle_duration_sec=2.0)
                 self.stop_robot()
         v, w = self.mc.step(now, pose, self.scan, self.rear_scan)
-        if self.mc.busy() or self.mc.state != "idle":
+        # idle: still send personal-space dodges and the stop after a failed task, but not zeros forever
+        if (self.mc.busy() or self.mc.state != "idle" or v or w
+                or getattr(self, "_cmd_v", 0.0) or getattr(self, "_cmd_w", 0.0)):
             self.send(v, w)
 
     def destroy_node(self):

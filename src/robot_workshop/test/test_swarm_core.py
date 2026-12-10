@@ -697,11 +697,14 @@ def test_post_pickup_emergency_preemption_stays_with_original_carrier():
     # bemo_1 already picked up R1 (stage == "delivery"); bemo_2 is also busy on R2.
     t1 = DeliveryTask("R1", destination="Ward", priority=1, authorization=1, pickup="Pharmacy", payload="insulin", stage="delivery")
     t2 = DeliveryTask("R2", destination="Reception", priority=2, authorization=1, pickup="Laboratory", stage="pickup")
+    # Place bemo_1 closest to Emergency so emergency preemption interrupts bemo_1 (carrying R1).
+    fleet.poses["bemo_1"] = Pose(12.0, -4.0, 0.0)
+    fleet.poses["bemo_2"] = Pose(0.0, 0.0, 0.0)
     fleet.controllers["bemo_1"].active = t1
     fleet.controllers["bemo_2"].active = t2
     fleet.known_ids.update({"R1", "R2"})
 
-    # Submit priority-5 emergency -> must preempt lower-priority bemo_1, keeping R1 pinned to bemo_1.
+    # Submit priority-5 emergency -> must preempt closest bemo_1, keeping R1 pinned to bemo_1.
     urgent = DeliveryTask.from_dict({
         "id": "U1", "pickup": "Emergency", "destination": "ICU", "priority": 5, "authorization": 2,
     })
@@ -752,5 +755,62 @@ def test_normal_order_does_not_reshuffle_existing_queues():
     assert any(tk.task_id == "Q1" for tk in fleet.assigned_queues["bemo_1"])
     assert not any(tk.task_id == "Q1" for tk in fleet.assigned_queues["bemo_2"])
     assert any(tk.task_id == "N1" for q in fleet.assigned_queues.values() for tk in q)
+
+
+def test_hard_stop_nose_to_nose_triggers_deadlock_sidestep_and_replan():
+    """Two nose-to-nose robots inside HARD_PEER_DIST must trigger deadlock sidestep + replan."""
+    guard = PeerSafetyGuard()
+    p1 = Pose(5.0, 0.0, 0.0)
+    p2 = Pose(5.68, 0.0, math.pi)  # 0.68 m apart: in hard_stop band [0.64, 0.72) m, facing each other
+    r1 = CorridorReservation("bemo_1", priority=1, stamp=0.0, doorways=[], lookahead_xy=[(5.5, 0.0)])
+    r2 = CorridorReservation("bemo_2", priority=1, stamp=0.0, doorways=[], lookahead_xy=[(5.1, 0.0)])
+
+    saw_hard_stop = False
+    saw_sidestep = False
+    for k in range(70):  # 3.5 s at dt=0.05
+        t = 10.0 + k * 0.05
+        beacons = {
+            "bemo_1": FleetBeacon("bemo_1", t, p1.x, p1.y, p1.theta, v=0.0, priority=1),
+            "bemo_2": FleetBeacon("bemo_2", t, p2.x, p2.y, p2.theta, v=0.0, priority=1),
+        }
+        _, _, act1 = guard.filter_cmd_for_peers(
+            "bemo_1", p1, 0.35, 0.0, 1, r1, {"bemo_2": r2}, beacons, t, dt=0.05, my_state="moving"
+        )
+        _, _, act2 = guard.filter_cmd_for_peers(
+            "bemo_2", p2, 0.35, 0.0, 1, r2, {"bemo_1": r1}, beacons, t, dt=0.05, my_state="moving"
+        )
+        if act1 == "hard_stop" or act2 == "hard_stop":
+            saw_hard_stop = True
+        if act1 == "yield_sidestep" or act2 == "yield_sidestep":
+            saw_sidestep = True
+            break
+
+    assert saw_hard_stop is True
+    assert saw_sidestep is True
+    assert guard.deadlock_breaks >= 1
+    assert guard.consume_replan_request("bemo_1") or guard.consume_replan_request("bemo_2")
+
+
+def test_emergency_preemption_prefers_nearest_robot_over_routine_priority():
+    """Priority-5 emergency preempts the closest robot even if a farther robot has lower routine priority."""
+    from robot_workshop.hospital_nav_core import find_place
+
+    grid, info = _synthetic_corridor_map()
+    fleet = SwarmFleet(grid, info, robot_ids=("bemo_1", "bemo_2"))
+    emerg_xy = find_place("Emergency")
+    assert emerg_xy is not None
+
+    # bemo_1 is far away on priority 1; bemo_2 is right next to Emergency on priority 2.
+    fleet.poses["bemo_1"] = Pose(emerg_xy[0] - 10.0, emerg_xy[1], 0.0)
+    fleet.poses["bemo_2"] = Pose(emerg_xy[0] - 0.5, emerg_xy[1], 0.0)
+    fleet.controllers["bemo_1"].active = DeliveryTask("R1", destination="Ward", priority=1, pickup="Pharmacy", stage="pickup")
+    fleet.controllers["bemo_2"].active = DeliveryTask("R2", destination="Ward", priority=2, pickup="Laboratory", stage="pickup")
+
+    urgent = DeliveryTask.from_dict({"id": "U1", "pickup": "Emergency", "destination": "ICU", "priority": 5, "authorization": 2})
+    fleet._preempt_for_emergency(urgent, t=20.0)
+
+    assert fleet.controllers["bemo_2"].active is None
+    assert fleet.controllers["bemo_1"].active is not None
+
 
 

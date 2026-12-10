@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """BEMO control panel: a controls-only web page for the Gazebo simulation.
 
-  Student: read it and be ready to explain it.
 
     source /opt/ros/jazzy/setup.bash && source install/setup.bash
     python3 tools/control_panel.py            # then open http://localhost:8765
@@ -52,7 +51,7 @@ from robot_workshop.scenarios import SCENARIO_TASKS                     # noqa: 
 
 PANEL_SCENARIOS = ("static", "dynamic", "emergency_reroute")
 ALGORITHMS = ("astar8", "astar", "dijkstra")
-CONTROLLERS = ("pursuit", "pid", "ddqn", "ppo")
+CONTROLLERS = ("pursuit", "pid", "ddqn", "ppo", "hybrid_ddqn", "hybrid_ppo")
 AUTH_LEVELS = (0, 1, 2, 3)     # 1 ordinary, 2 +ICU, 3 +Operating Theatre, 0 = unrestricted override
 SPEED_MIN, SPEED_MAX = 0.05, 1.00
 MAX_OBSTACLES = 12
@@ -90,6 +89,8 @@ MAX_POST_BYTES = 65536
 
 def kill_leftovers():
     """Stop every process of an earlier BEMO run (never this panel, its parents or its shell)."""
+    if not os.path.isdir("/proc"):
+        return 0
     mine = set()
     pid = os.getpid()
     while pid > 1 and pid not in mine:                      # this process and all its ancestors
@@ -323,6 +324,9 @@ def make_handler(panel):
                 return
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(body, dict):
+                    self._send(400, {"ok": False, "error": "JSON body must be an object"})
+                    return
                 self._send(200, panel.handle(self.path.rsplit("/", 1)[-1], body))
             except Exception as exc:
                 self._send(400, {"ok": False, "error": str(exc)})
@@ -344,7 +348,8 @@ def main():
     if panel.error:
         print("WARNING: " + panel.error)
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))   # closing the terminal
-    signal.signal(signal.SIGHUP, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

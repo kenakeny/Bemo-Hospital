@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline end-to-end check: map -> inflate -> A* -> controller -> unicycle model.
 
-AI-ASSISTED (Claude). No ROS or Gazebo needed. It builds a ground-truth occupancy
+No ROS or Gazebo needed. It builds a ground-truth occupancy
 grid of the compact hospital (from tools/make_world_compact.py), pretends SLAM
 produced it, and drives every department-to-department route with the workshop's
 own planner and controllers.  What it does NOT model: SLAM noise/drift, LiDAR

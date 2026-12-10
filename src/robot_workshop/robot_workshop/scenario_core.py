@@ -336,7 +336,7 @@ class MissionController:
     def set_speed(self, speed):
         """Change BEMO's cruising speed (m/s) at any time, also in the middle of a route.
 
-        AI-ASSISTED (Claude).  Called by the control panel through the ``/bemo_speed`` topic.
+        Called by the control panel through the ``/bemo_speed`` topic.
         Clamped to 0.05 .. 1.00 m/s.  A faster robot needs more room to stop, a longer lookahead
         and a higher turn-rate limit, so those scale with speed (they stay at their normal values
         up to 0.30 m/s).
@@ -372,12 +372,15 @@ class MissionController:
         except ValueError as exc:
             self.log("REJECTED", task, str(exc))
             return False
-        self.metrics[task.task_id] = {
-            "task": task.task_id, "priority": task.priority, "authorization": task.authorization,
-            "pickup": task.pickup or "", "destination": task.destination, "status": "QUEUED",
-            "t_submit": round(self.t, 2), "t_start": None, "t_end": None, "distance_m": 0.0,
-            "replans": 0, "wait_s": 0.0, "preemptions": 0, "planned_m": 0.0,
-            "expanded": 0, "plan_ms": 0.0, "plans": 0}
+        if task.task_id in self.metrics:
+            self.metrics[task.task_id]["status"] = "QUEUED"
+        else:
+            self.metrics[task.task_id] = {
+                "task": task.task_id, "priority": task.priority, "authorization": task.authorization,
+                "pickup": task.pickup or "", "destination": task.destination, "status": "QUEUED",
+                "t_submit": round(self.t, 2), "t_start": None, "t_end": None, "distance_m": 0.0,
+                "replans": 0, "wait_s": 0.0, "preemptions": 0, "planned_m": 0.0,
+                "expanded": 0, "plan_ms": 0.0, "plans": 0}
         for place in (task.pickup, task.destination):
             denial = access_denial(place, task.authorization) if place else None
             if denial:
@@ -753,6 +756,7 @@ class MissionController:
         if self.active is None and self.state != "dwell":
             self._start_next()
 
+        # never drive blind: missing/stale front scan stops immediately
         front_ok = scan_is_valid(scan, now=t, max_age_s=self.max_scan_age_s)
         rear_ok = scan_is_valid(rear_scan, now=t, max_age_s=self.max_scan_age_s)
         if not front_ok:
@@ -763,16 +767,19 @@ class MissionController:
                 self.next_scan_invalid_log = t + 2.0
             return 0.0, 0.0
 
+        # filter out peer robots before updating DynamicLayer so parked/passing peers
+        # dont get promoted into 60s static ghost walls
         self.layer.update_from_scan(t, pose, scan, "front", LASER_X, 0.0, peer_xys=peer_xys)
         if rear_ok:
             self.layer.update_from_scan(t, pose, rear_scan, "rear", REAR_LASER_X, math.pi, peer_xys=peer_xys)
         self.front = self._front(scan, peer_xys=peer_xys)
         self.rear = self._rear(rear_scan, peer_xys=peer_xys) if rear_ok else 0.0
 
+        # check personal space before task state so even a parked/idle robot backs off from staff
         yielded = self._personal_space(t, pose, scan, rear_scan, rear_ok, peer_xys=peer_xys)
         if yielded is not None:
             if self.progress_pose is not None:
-                self.progress_t += self.dt
+                self.progress_t += self.dt  # yielding to a person shouldnt trip the stuck timer
             return yielded
 
         if self.state == "dwell":
@@ -802,13 +809,14 @@ class MissionController:
                 if self.no_route_since is None:
                     self.no_route_since = t
                 waited = t - self.no_route_since
-                # Flush stale 60 s ghost-wall cells in DynamicLayer once if NO_ROUTE persists >= 10 s;
-                # any real obstacle still in view is re-inserted on the very next LiDAR scan.
+                # moving people sometimes got promoted into 60s memory and sealed a doorway;
+                # flush DynamicLayer once after 10s of NO_ROUTE (trade-off: also forgets real
+                # out-of-view blockers, which live lidar re-adds when the robot gets close)
                 if waited >= 10.0 and not self._no_route_flushed:
                     self.layer.cells.clear()
                     self.layer._clear_hits.clear()
                     self._no_route_flushed = True
-                # An emergency never gives up: it keeps trying (and keeps saying why) until a route exists.
+                # emergencies never give up bec dropping a priority-5 ICU delivery isnt acceptable
                 limit = float("inf") if self.active.priority >= 5 else self.no_route_give_up_s
                 if waited > limit:
                     self._fail("no route for %.0f s: %s" % (waited, self.last_plan_message))

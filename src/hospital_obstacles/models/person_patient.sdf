@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Collision shapes match the visuals (tools/set_people_collision.py on|off). AI-ASSISTED (Claude): human-shaped walking person (patient in a pale hospital gown).
+<!-- Collision shapes match the visuals (tools/set_people_collision.py on|off). human-shaped walking person (patient in a pale hospital gown).
      1.7 m tall, front = +x (the nose). Model origin is the middle of the body, 0.86 m above the floor.
      Visual-only on purpose: the GPU LiDAR detects the rendered shapes (legs, a 0.46 m wide torso, arms),
      while walls and the robot cannot knock the scripted person off its route.

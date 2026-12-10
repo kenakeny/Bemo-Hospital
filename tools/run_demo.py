@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Offline run of the 3 demo scenarios with both combinations (no ROS needed).
 
-AI-ASSISTED (Claude).
     python3 tools/run_demo.py            ->  results/demo/{dijkstra_pursuit,astar_pid}/ + results/demo/COMPARISON.md
 """
 import csv

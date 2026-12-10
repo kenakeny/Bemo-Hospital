@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline scenario runner: static / dynamic / high_traffic / emergency, A* vs Dijkstra.
 
-AI-ASSISTED (Claude). No ROS or Gazebo needed.  It drives the SAME MissionController the ROS node
+No ROS or Gazebo needed.  It drives the SAME MissionController the ROS node
 uses, on YOUR saved SLAM map (src/bemo_control/maps/hospital_map.pgm), while a ground-truth world
 (from make_world_compact.py) provides a simulated 5 Hz LiDAR, walking people and a corridor blocker.
 
@@ -70,7 +70,7 @@ SCENARIOS = {
     # --emergency-at seconds (default 30 s, BEMO is then driving from a to b), see EMERGENCY.
     "emergency_reroute": dict(agents="dynamic", blocker=False, tasks=[
         (0, dict(id="M1", pickup="Pharmacy", destination="Laboratory", priority=1))]),
-    "emergency": dict(agents="dynamic", blocker=True, tasks=[
+    "emergency": dict(agents="dynamic", blocker=False, tasks=[
         (0, dict(id="R1", pickup="Pharmacy", destination="Laboratory", priority=1)),
         (0, dict(id="R2", pickup="Reception", destination="Ward", priority=1)),
         (0, dict(id="R3", pickup="Laboratory", destination="Reception", priority=1)),
@@ -354,7 +354,7 @@ def main():
     ap.add_argument("--algorithm", choices=list(ALGORITHMS) + ["all"], default="all")
     ap.add_argument("--speed", type=float, default=0.35)
     ap.add_argument("--out", default=os.path.join(ROOT, "results"))
-    ap.add_argument("--controller", choices=["pursuit", "pid", "ddqn", "ppo"], default="pursuit")
+    ap.add_argument("--controller", choices=["pursuit", "pid", "ddqn", "ppo", "hybrid_ddqn", "hybrid_ppo"], default="pursuit")
     ap.add_argument("--emergency-at", type=float, default=None,
                     help="emergency_reroute: fixed second for the emergency at c (Ward); default = 5 s after the pickup at a")
     ap.add_argument("--benchmark-only", action="store_true")

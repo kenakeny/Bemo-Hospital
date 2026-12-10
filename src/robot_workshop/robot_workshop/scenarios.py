@@ -1,6 +1,6 @@
 """The task lists of the four test scenarios (no ROS).  Time = seconds after the scenario starts.
   Used by scenario_runner.py; tools/run_scenarios.py has the same lists.
-Scenario "emergency" also needs the blocker in the corridor (see delivery_scenario.launch.py).
+Scenario "emergency" uses dynamic people + mid-run urgent ICU preemption (optional corridor_blocker:=true in delivery_scenario.launch.py).
 """
 
 OBSTACLE_SCENARIO = {"static": "static", "dynamic": "dynamic",
@@ -28,7 +28,7 @@ SCENARIO_TASKS = {
     "emergency_reroute": [
         (0, dict(id="M1", pickup="Pharmacy", destination="Laboratory", priority=1))],
     # three routine tasks; at 20 s an urgent ICU order (ICU needs level 2) arrives while R1 is
-    # under way: BEMO reroutes to it, then resumes R1.  Corridor blocked by two stretchers.
+    # under way: BEMO reroutes to it, then resumes R1 (dynamic people, no corridor roadblock by default).
     "emergency": [
         (0, dict(id="R1", pickup="Pharmacy", destination="Laboratory", priority=1)),
         (0, dict(id="R2", pickup="Reception", destination="Ward", priority=1)),
@@ -36,7 +36,7 @@ SCENARIO_TASKS = {
         (20, dict(id="U1", pickup="Emergency", destination="ICU", priority=5, authorization=2))],
 }
 
-# two stretchers across the corridor (world metres): centre x, centre y, size x, size y
+# optional red corridor roadblock (world metres): centre x, centre y, size x, size y
 BLOCKER_WORLD = (10.6, 7.0, 0.6, 2.8)
 
 # The default emergency of the "emergency_reroute" scenario: priority 5 beats the routine task (1),

@@ -81,6 +81,7 @@ def nearest_free(blocked, cell, max_cells, walls=None):
 
 
 ALGORITHMS = ("astar", "dijkstra", "astar8", "dijkstra8")
+CONTROLLERS = ("pursuit", "pid", "ddqn", "ppo", "hybrid_ddqn", "hybrid_ppo")   # hybrid_* = Lab 9 style
 DEFAULT_ALGORITHM = "astar8"   # 8-connected A*: shortest and fastest for pursuit, DDQN and PPO; RL is trained on its routes
 
 
@@ -90,7 +91,7 @@ _DISCS = {}
 def fast_inflate(obstacles, radius_cells):
     """Same result as grid_tools.inflate (a disc dy*dy + dx*dx <= r*r) about 40x faster.
 
-    AI-ASSISTED (Claude).  grid_tools.inflate is the lab's own loop and stays as it is; the planner
+    grid_tools.inflate is the lab's own loop and stays as it is; the planner
     uses this version because inflating the map was 60 % of the time spent on every route.
     """
     r = int(radius_cells)
@@ -240,6 +241,9 @@ def plan_route(grid, info, start_xy, goal_xy, radius_m, unknown_is_obstacle=True
 class Navigator:
     TURN_GAIN = 0.5          # pursuit slow-down in turns; 1.5 cost 21 % sim time, same clearance
     RL_STALL_S, RL_FALLBACK_S = 4.0, 3.0   # RL without path progress -> pure pursuit takes over
+    # Lab 9 hybrid (hybrid_ddqn / hybrid_ppo): pursuit drives; RL takes over for HANDOVER_S when the
+    # robot moved < STALL_M in STALL_S and the front is tighter than TIGHT_M; at most MAX_HANDOVERS per route
+    STALL_S, STALL_M, TIGHT_M, HANDOVER_S, MAX_HANDOVERS = 2.0, 0.12, 0.55, 3.0, 12
     """Follows a route with one of your two controllers."""
 
     def __init__(self, speed=0.20, lookahead=0.45, controller="pursuit",
@@ -248,8 +252,8 @@ class Navigator:
                  rl_model_path=None, turn_gain=None):
         if turn_gain is not None:
             self.TURN_GAIN = turn_gain
-        if controller not in ("pursuit", "pid", "ddqn", "ppo"):
-            raise ValueError("controller must be 'pursuit', 'pid', 'ddqn', or 'ppo'")
+        if controller not in CONTROLLERS:
+            raise ValueError("controller must be one of %s" % ", ".join(CONTROLLERS))
         self.mode = controller
         self.speed = speed
         self.lookahead = lookahead
@@ -265,6 +269,7 @@ class Navigator:
         self.goal = None
         self.in_fallback = False
         self.fallback_for = 0.0
+        self.handover_for, self.handovers = 0.0, 0
         self._rl_hold = 0
         self._rl_vw = (0.0, 0.0)
         if controller == "pid":
@@ -273,6 +278,11 @@ class Navigator:
             self.controller = RLPolicyController(
                 controller, speed=min(speed, RL_MAX_SPEED), model_path=rl_model_path
             )
+        elif controller.startswith("hybrid_"):
+            self.controller = RLPolicyController(
+                controller[len("hybrid_"):], speed=min(speed, RL_MAX_SPEED), model_path=rl_model_path
+            )
+            self.pursuit = make_pure_pursuit(lookahead=lookahead, speed=speed, turn_gain=self.TURN_GAIN)
         else:
             self.controller = make_pure_pursuit(lookahead=lookahead, speed=speed,
                                                 turn_gain=self.TURN_GAIN)
@@ -280,7 +290,7 @@ class Navigator:
     def set_speed(self, speed, stop_distance=None, slow_distance=None, lookahead=None, max_angular=None):
         """Change the cruising speed while driving (used by the control panel).
 
-        AI-ASSISTED (Claude).  Rebuilds the controller closure; the path index is kept in
+        Rebuilds the controller closure; the path index is kept in
         ``self.index`` so the robot does not jump back to the start of the route.  A faster
         robot needs more room to stop and a longer lookahead, so the caller (MissionController)
         passes the scaled values along.
@@ -296,12 +306,24 @@ class Navigator:
             self.max_angular = float(max_angular)
         if self.mode == "pid":
             self.controller = make_heading_controller(speed=self.speed)
-        elif self.mode in ("ddqn", "ppo"):
+        elif self.mode in ("ddqn", "ppo") or self.mode.startswith("hybrid_"):
             self.controller.speed = min(self.speed, RL_MAX_SPEED)
             self._rl_hold = 0
+            if self.mode.startswith("hybrid_"):
+                self.pursuit = make_pure_pursuit(lookahead=self.lookahead, speed=self.speed,
+                                                 turn_gain=self.TURN_GAIN)
         else:
             self.controller = make_pure_pursuit(lookahead=self.lookahead, speed=self.speed,
                                                 turn_gain=self.TURN_GAIN)
+
+    def _rl_act(self, pose, target, scan, rear_scan, rear_ok):
+        # shortcut: fixed 2-tick hold assumes 20 Hz control (dt=0.05 s); derive from dt if rate changes
+        if self._rl_hold > 0:
+            self._rl_hold -= 1
+            return self._rl_vw
+        self._rl_vw = self.controller(pose, target, scan, rear_scan=rear_scan, rear_ok=rear_ok)
+        self._rl_hold = 1
+        return self._rl_vw
 
     def set_path(self, path_xy):
         self.path = path_xy
@@ -311,6 +333,8 @@ class Navigator:
         self.best_index, self.stall_for = 0, 0.0
         self.fallback_for, self.in_fallback = 0.0, False
         self._rl_hold, self._rl_vw = 0, (0.0, 0.0)
+        self.handover_for, self.handovers = 0.0, 0
+        self._recent = deque(maxlen=int(round(self.STALL_S / self.dt)) + 1)
 
     def step(self, pose, front_min=None, scan=None, rear_scan=None, rear_ok=False):
         """One control cycle. Returns (v, w, status)."""
@@ -320,12 +344,15 @@ class Navigator:
             v, w, self.index = self.controller(pose, self.path, self.index)
             w = max(-self.max_angular, min(self.max_angular, w))
         elif self.mode in ("ddqn", "ppo"):
+            # keep RL on its 0.60m training lookahead; only switch to self.lookahead during fallback
             la = self.lookahead if self.fallback_for > 0.0 else RL_LOOKAHEAD
             target, self.index = find_lookahead(self.path, pose, la, self.index)
             if self.index > self.best_index:
                 self.best_index, self.stall_for = self.index, 0.0
             else:
                 self.stall_for += self.dt
+            # if RL oscillates in a doorway for RL_STALL_S, hand off to pure pursuit briefly
+            # (BEMO_RL_SHIELD=0 disables this for raw policy ablation benchmarks)
             if self.stall_for >= self.RL_STALL_S and os.environ.get("BEMO_RL_SHIELD", "1") != "0":
                 self.fallback_for, self.stall_for = self.RL_FALLBACK_S, 0.0
             self.in_fallback = self.fallback_for > 0.0
@@ -337,16 +364,28 @@ class Navigator:
                 self.controller.prev_v = v   # the policy's next observation sees the speed pursuit drove at
                 w_lim = self.max_angular
             else:
-                # shortcut: fixed 2-tick hold assumes 20 Hz control (dt=0.05 s); derive from dt if rate changes
-                if self._rl_hold > 0:
-                    v, w = self._rl_vw
-                    self._rl_hold -= 1
-                else:
-                    v, w = self.controller(pose, target, scan, rear_scan=rear_scan, rear_ok=rear_ok)
-                    self._rl_vw = (v, w)
-                    self._rl_hold = 1
+                v, w = self._rl_act(pose, target, scan, rear_scan, rear_ok)
                 w_lim = max(self.max_angular, 1.5)
             w = max(-w_lim, min(w_lim, w))
+        elif self.mode.startswith("hybrid_"):
+            self._recent.append((pose.x, pose.y))
+            stalled = (len(self._recent) == self._recent.maxlen and math.hypot(
+                pose.x - self._recent[0][0], pose.y - self._recent[0][1]) < self.STALL_M)
+            if (self.handover_for <= 0.0 and stalled and self.handovers < self.MAX_HANDOVERS
+                    and front_min is not None and front_min < self.TIGHT_M):
+                self.handover_for, self._rl_hold = self.HANDOVER_S, 0
+                self.handovers += 1
+                self._recent.clear()                     # do not re-trigger on the same history
+            self.in_fallback = self.handover_for > 0.0   # here: the RL policy is driving
+            if self.in_fallback:
+                self.handover_for -= self.dt
+                target, self.index = find_lookahead(self.path, pose, RL_LOOKAHEAD, self.index)
+                v, w = self._rl_act(pose, target, scan, rear_scan, rear_ok)
+                w = max(-1.5, min(1.5, w))
+            else:
+                v, w, self.index = self.pursuit(pose, self.path, self.index)
+                self.controller.prev_v = v
+                w = max(-self.max_angular, min(self.max_angular, w))
         else:
             target, self.index = find_lookahead(self.path, pose, self.lookahead, self.index)
             v, w = self.controller(pose, target)

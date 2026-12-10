@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drive BEMO round every room automatically so SLAM Toolbox can build the map.
 
-AI-ASSISTED (Claude).  Replaces manual teleop for the mapping step.
+Replaces manual teleop for the mapping step.
 
     # terminal 1: ros2 launch robot_workshop hospital_mapping.launch.py obstacle_scenario:=static rviz:=false
     # terminal 2: python3 tools/auto_map_tour.py

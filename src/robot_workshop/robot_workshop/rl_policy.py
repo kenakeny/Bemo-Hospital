@@ -15,18 +15,18 @@ import numpy as np
 OBS_DIM = 18
 FRONT_SECTORS = 12
 REAR_SECTORS = 2
-FRONT_FOV = 2.0
+FRONT_FOV = 2.0                # rad half-angle (~115 deg each side)
 REAR_FOV = 1.5
-MAX_LIDAR_RANGE = 4.0
+MAX_LIDAR_RANGE = 4.0          # anything past 4m doesnt affect local avoidance
 MAX_WP_DIST = 2.0
 MAX_ANGULAR = 1.5
-MIN_REV_SPEED = -0.25
-RL_LOOKAHEAD = 0.60
-RL_MAX_SPEED = 0.35            # = the Gazebo / offline test speed (train and run at the same speed)
+MIN_REV_SPEED = -0.25          # slow reverse so rear lidar has time to catch people
+RL_LOOKAHEAD = 0.60            # matches training env; 0.76m made live RL cut corners
+RL_MAX_SPEED = 0.35            # = gazebo / offline test speed so train & live match
 
-# Discrete action menu for Double DQN: (v_frac, w_rad_s)
-# Indices 0..6 are preserved for backwards compatibility with 7-action baseline models;
-# index 7 adds rear-LiDAR-gated safe reverse (-0.25 m/s) to match PPO and Lab 7.
+# discrete actions for DDQN: (v_frac, w_rad_s)
+# 0..6 kept in the same order so older 7-action baseline checkpoints still load;
+# 7 adds rear-lidar-gated reverse so DDQN can back out of tight doorways like PPO
 DDQN_ACTIONS = (
     (1.00, 0.00),   # 0: forward straight
     (0.85, 0.50),   # 1: gentle left
@@ -52,8 +52,9 @@ def ppo_action_to_vw(raw_action: np.ndarray, speed: float, rear_ok: bool = True)
     """Squash unconstrained 2D PPO action [raw_v, raw_w] into safe BEMO (v, w)."""
     a0 = math.tanh(float(raw_action[0]))
     a1 = math.tanh(float(raw_action[1]))
+    # map [-1, 1] -> [MIN_REV_SPEED, speed] instead of symmetric [-speed, speed]
     v = 0.5 * (a0 + 1.0) * (float(speed) - MIN_REV_SPEED) + MIN_REV_SPEED
-    if v < 0.0 and not rear_ok:
+    if v < 0.0 and not rear_ok:  # never back up without a clear rear scan
         v = 0.0
     w = a1 * MAX_ANGULAR
     return float(v), float(w)
@@ -174,6 +175,8 @@ class RLPolicyController:
                 i += 1
         if not self.layers:
             raise ValueError(f"No weight matrices (w0, b0, ...) found in {self.model_path}")
+        # infer obs_dim from w0 instead of hardcoding 18 so both 12-sector (PPO)
+        # and 24-sector (DDQN) checkpoints load without extra flags
         self.obs_dim = int(self.layers[0][0].shape[1])
         self.front_sectors = self.obs_dim - REAR_SECTORS - 4
         if self.front_sectors < 1:
@@ -206,6 +209,7 @@ class RLPolicyController:
             max_speed=self.speed,
             front_sectors=self.front_sectors,
         )
+        # extra 0.50m rear clearance check on top of rear_ok bec v1 PPO reversed into walking staff
         r_slice = obs[self.front_sectors : self.front_sectors + REAR_SECTORS]
         rear_clear = rear_ok and float(r_slice.min()) * MAX_LIDAR_RANGE > 0.50
         return self.act_from_obs(obs, rear_ok=rear_clear)

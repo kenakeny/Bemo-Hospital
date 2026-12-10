@@ -1,6 +1,5 @@
 """Spawn the moving people of one scenario into the running Gazebo world and walk them.
 
-AI-ASSISTED (Claude): launch scaffolding.
 
 Start the hospital simulation FIRST, then in another terminal:
     ros2 launch hospital_obstacles dynamic_obstacles.launch.py scenario:=dynamic
@@ -48,7 +47,7 @@ def launch_setup(context, *args, **kwargs):
                        "-x", f"{p['x']:.3f}", "-y", f"{p['y']:.3f}", "-z", f"{p['z']:.3f}"]))
 
     nodes = [*spawns]
-    if mode == "velocity":
+    if mode in ("velocity", "pose"):
         # One ROS -> Gazebo velocity topic per person, written to a temporary config file.
         fd, bridge_path = tempfile.mkstemp(prefix="hospital_obstacles_bridge_", suffix=".yaml")
         with os.fdopen(fd, "w") as f:

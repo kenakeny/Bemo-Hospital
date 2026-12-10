@@ -3,8 +3,8 @@
     ros2 launch robot_workshop delivery_scenario.launch.py scenario:=static|dynamic|high_traffic|emergency \
         algorithm:=astar|dijkstra|astar8 controller:=pursuit|pid|ddqn|ppo
 
-"emergency" = people walking + two stretchers blocking the corridor + three routine tasks; at 20 s
-an urgent ICU task arrives while R1 is under way: BEMO reroutes to it, then resumes R1.
+"emergency" = people walking + three routine tasks; at 20 s an urgent ICU task arrives while R1 is
+under way: BEMO reroutes to it, then resumes R1 (pass corridor_blocker:=true to also spawn the optional blocker box).
 BEMO obeys ORDERS ONLY: no task is submitted unless you send one (control panel, submit_task, or
 auto_tasks:=true for the scripted tasks of the scenario).  static_obstacles:=N spawns N random fixed boxes
 (obstacle_seed:=S repeats a layout; -1 = new random layout each run).
@@ -59,7 +59,8 @@ def setup(context, *args, **kwargs):
     auto = LaunchConfiguration("auto_tasks").perform(context).lower() in ("true", "1", "yes")
     actions = [sim, TimerAction(period=25.0, actions=[manager, runner] if auto else [manager])]
     actions += random_boxes(context, OBSTACLE_SCENARIO[scenario])
-    if scenario == "emergency":
+    spawn_blocker = LaunchConfiguration("corridor_blocker").perform(context).lower() in ("true", "1", "yes")
+    if scenario == "emergency" and spawn_blocker:
         cx, cy, sx, sy = BLOCKER_WORLD
         actions.append(TimerAction(period=20.0, actions=[ExecuteProcess(
             cmd=["ros2", "run", "ros_gz_sim", "create", "-string",
@@ -106,7 +107,7 @@ def generate_launch_description():
                               choices=["static", "dynamic", "high_traffic", "emergency", "emergency_reroute"]),
         DeclareLaunchArgument("algorithm", default_value="astar8",
                               choices=["astar", "dijkstra", "astar8", "dijkstra8"]),
-        DeclareLaunchArgument("controller", default_value="pursuit", choices=["pursuit", "pid", "ddqn", "ppo"]),
+        DeclareLaunchArgument("controller", default_value="pursuit", choices=["pursuit", "pid", "ddqn", "ppo", "hybrid_ddqn", "hybrid_ppo"]),
         DeclareLaunchArgument("headless", default_value="false"),
         DeclareLaunchArgument("start_delay_s", default_value="10.0"),
         DeclareLaunchArgument("emergency_at_s", default_value="-1.0",
@@ -118,6 +119,8 @@ def generate_launch_description():
                               description="layout seed; -1 = a new random layout"),
         DeclareLaunchArgument("auto_tasks", default_value="false",
                               description="true = also submit the scenario's scripted tasks; false = orders only"),
+        DeclareLaunchArgument("corridor_blocker", default_value="false",
+                              description="emergency: true = also spawn the optional red corridor roadblock at 20 s"),
         DeclareLaunchArgument("history_file", default_value="task_history.md"),
         DeclareLaunchArgument("metrics_file", default_value="task_metrics.csv"),
         OpaqueFunction(function=setup),

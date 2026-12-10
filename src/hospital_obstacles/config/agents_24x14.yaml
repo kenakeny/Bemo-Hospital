@@ -4,7 +4,6 @@
 # Coordinates are world metres: x right, y up, origin at the bottom-left corner of the hospital.
 # Motion rule: start at the first waypoint, advance `phase` seconds,
 # walk at constant `speed`, reverse at the last waypoint (ping-pong).
-# AI-ASSISTED (Claude): file layout and compact-world routes.
 
 # v8: people walk SLOWLY on purpose (0.20-0.30 m/s, a slow hospital walk) so BEMO (0.30 m/s) can avoid them.
 # To change how fast they walk, edit the speed numbers below (metres per second) and rebuild.

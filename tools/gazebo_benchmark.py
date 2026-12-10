@@ -458,7 +458,7 @@ def main() -> None:
     ap.add_argument("--modes", nargs="+", choices=("single", "multi"), default=["single", "multi"])
     ap.add_argument("--scenarios", nargs="+", choices=("static", "dynamic", "emergency"), default=["static", "dynamic", "emergency"])
     ap.add_argument("--algorithms", nargs="+", choices=("astar", "dijkstra", "astar8"), default=["astar8"])
-    ap.add_argument("--controllers", nargs="+", choices=("pursuit", "pid", "ddqn", "ppo"), default=["pursuit", "pid", "ddqn", "ppo"])
+    ap.add_argument("--controllers", nargs="+", choices=("pursuit", "pid", "ddqn", "ppo", "hybrid_ddqn", "hybrid_ppo"), default=["pursuit", "pid", "ddqn", "ppo"])
     ap.add_argument("--allocators", nargs="+", choices=("pso", "priority_distance"), default=["pso"])
     ap.add_argument("--speed", type=float, default=0.35)
     ap.add_argument("--timeout", type=float, default=420.0, help="Per-run wall timeout in seconds")

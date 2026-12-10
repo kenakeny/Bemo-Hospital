@@ -151,7 +151,7 @@ const sel = { scenario: store.get('scenario','static'), algorithm: store.get('al
 const CAP = { static: 'Random fixed obstacles, no people. BEMO must drive around the boxes.',
               dynamic: 'Three people walking in the corridors, plus random fixed obstacles.',
               emergency_reroute: 'Same environment as Dynamic. You trigger the emergency yourself when you are ready.' };
-const nice = n => (n || '').replace('_',' ');
+const nice = n => (n || '').replace(/_/g, ' ');
 
 function toast(msg, bad){ const t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : '');
   clearTimeout(toast.h); toast.h = setTimeout(() => t.className = '', 3200); }
@@ -202,7 +202,7 @@ async function init(){
   meta = await (await fetch('/api/meta')).json();
   if (meta.error){ $('#err').style.display = 'block'; $('#err').textContent = meta.error; }
   seg($('#sc'), meta.scenarios, 'scenario', {static:'Static', dynamic:'Dynamic', emergency_reroute:'Emergency'});
-  seg($('#alg'), meta.algorithms, 'algorithm', {dijkstra:'Dijkstra', astar:'A*'});
+  seg($('#alg'), meta.algorithms, 'algorithm', {astar8:'A* 8-dir', astar:'A* 4-dir', dijkstra:'Dijkstra'});
   seg($('#ctl'), meta.controllers, 'controller', {pursuit:'Pure Pursuit', pid:'PID', ddqn:'DDQN', ppo:'PPO'});
   const names = Object.keys(meta.places).filter(n => n !== 'Dock');
   $('#dest').innerHTML = names.map(n => `<button class="chip ${meta.restricted[n] ? 'lock' : ''}" data-v="${n}">${nice(n)}</button>`).join('');
@@ -240,6 +240,7 @@ $('#send').onclick = async () => {
   reply(r, 'Order sent: BEMO → ' + nice(dest));
 };
 $('#demo').onclick = async () => { const r = await api('demo'); reply(r, 'Queued ' + (r.sent || 0) + ' demo deliveries'); };
+
 $('#v').oninput = e => setSpeed(e.target.value);
 $('#vUp').onclick = () => setSpeed(+$('#v').value + 0.05); $('#vDown').onclick = () => setSpeed(+$('#v').value - 0.05);
 document.querySelectorAll('[data-v].chip').forEach(b => { if (b.closest('#spCard')) b.onclick = () => setSpeed(+b.dataset.v); });

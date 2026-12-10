@@ -31,7 +31,7 @@ from robot_workshop.swarm_core import ALLOCATORS, DEFAULT_ROBOT_IDS  # noqa: E40
 
 PANEL_SCENARIOS = ("static", "dynamic", "emergency_reroute")
 ALGORITHMS = ("astar8", "astar", "dijkstra")
-CONTROLLERS = ("pursuit", "pid", "ddqn", "ppo")
+CONTROLLERS = ("pursuit", "pid", "ddqn", "ppo", "hybrid_ddqn", "hybrid_ppo")
 AUTH_LEVELS = (0, 1, 2, 3)
 SPEED_MIN, SPEED_MAX = 0.05, 1.00
 MAX_POST_BYTES = 65536
@@ -735,6 +735,7 @@ $('#send').onclick = async () => {
 };
 $('#batch').onclick = async () => { const r = await api('preset', {preset:'routine_batch'}); reply(r, 'Queued ' + (r.sent || 0) + ' concurrent tasks'); };
 $('#unauth').onclick = async () => { const r = await api('preset', {preset:'unauthorized_ot'}); reply(r, 'Sent unauthorized OT test — check event log'); };
+
 $('#v').oninput = e => setSpeed(e.target.value);
 $('#vUp').onclick = () => setSpeed(+$('#v').value + 0.05);
 $('#vDown').onclick = () => setSpeed(+$('#v').value - 0.05);
@@ -753,7 +754,7 @@ $('#emerg').onclick = () => {
 };
 $('#mNo').onclick = () => modal.classList.remove('show');
 modal.onclick = e => { if (e.target === modal) modal.classList.remove('show'); };
-onkeydown = e => { if (e.key === 'Escape') modal.classList.remove('show'); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') modal.classList.remove('show'); });
 $('#mYes').onclick = async () => {
   modal.classList.remove('show');
   const d = $('#eDest').value;
@@ -815,21 +816,28 @@ def make_handler(backend: MultiRosBackend):
             except ValueError:
                 self._send(400, {"ok": False, "error": "invalid JSON body"})
                 return
+            if not isinstance(body, dict):
+                self._send(400, {"ok": False, "error": "JSON body must be an object"})
+                return
             action = self.path.rsplit("/", 1)[-1]
-            if action == "start":
-                out = backend.start_stack(body)
-            elif action == "stop":
-                out = backend.stop_stack()
-            elif action == "speed":
-                out = backend.set_speed(float(body.get("speed", 0.35)))
-            elif action in ("go", "task"):
-                out = backend.submit_go(body)
-            elif action == "emergency":
-                out = backend.submit_emergency(body)
-            elif action == "preset":
-                out = backend.submit_preset(str(body.get("preset", "")))
-            else:
-                self._send(404, {"error": "not found"})
+            try:
+                if action == "start":
+                    out = backend.start_stack(body)
+                elif action == "stop":
+                    out = backend.stop_stack()
+                elif action == "speed":
+                    out = backend.set_speed(float(body.get("speed", 0.35)))
+                elif action in ("go", "task"):
+                    out = backend.submit_go(body)
+                elif action == "emergency":
+                    out = backend.submit_emergency(body)
+                elif action == "preset":
+                    out = backend.submit_preset(str(body.get("preset", "")))
+                else:
+                    self._send(404, {"error": "not found"})
+                    return
+            except (ValueError, TypeError) as exc:
+                self._send(400, {"ok": False, "error": str(exc)})
                 return
             self._send(200, out)
 

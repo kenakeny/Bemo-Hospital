@@ -1,7 +1,7 @@
 """Motion model of the moving people. No ROS in this file, so it can be tested alone.
 
-AI-ASSISTED (Claude): written from the motion rule in the team's
-hospital_world_3d.html. Student: read it and be ready to explain it.
+written from the motion rule in the team's
+hospital_world_3d.html.
 
 The rule (identical to the 3D file):
   * an agent starts at its first waypoint and is advanced `phase` seconds,

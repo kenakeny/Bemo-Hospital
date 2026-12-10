@@ -132,6 +132,25 @@ class MissionTests(unittest.TestCase):
         self.assertNotIn("low", mc.failed)
         self.assertAlmostEqual(mc.metrics["low"]["t_start"], 25.0, places=2)
 
+    def test_resubmit_preserves_existing_metrics(self):
+        mc = self.make()
+        self.assertTrue(mc.submit(dict(id="low", destination="Pharmacy", priority=1), 0.0))
+        mc.step(0.0, Pose(0.0, 0.0, 0.0), None)
+        mc.step(1.0, Pose(1.5, 0.0, 0.0), None)
+        self.assertAlmostEqual(mc.metrics["low"]["distance_m"], 1.5, places=6)
+
+        interrupted = mc.active
+        mc.metrics["low"]["preemptions"] += 1
+        mc.metrics["low"]["status"] = "PREEMPTED"
+        mc.active, mc.nav, mc.state = None, None, "idle"
+        mc.known_ids.discard(interrupted.task_id)
+
+        self.assertTrue(mc.submit(interrupted, 5.0))
+        self.assertEqual(mc.metrics["low"]["status"], "QUEUED")
+        self.assertEqual(mc.metrics["low"]["preemptions"], 1)
+        self.assertAlmostEqual(mc.metrics["low"]["distance_m"], 1.5, places=6)
+        self.assertAlmostEqual(mc.metrics["low"]["t_submit"], 0.0, places=2)
+
 
 def _clear_scan(stamp=0.0, front_range=float("inf"), n=180):
     angles = np.linspace(-2.0, 2.0, n)

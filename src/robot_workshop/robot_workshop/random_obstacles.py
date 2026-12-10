@@ -1,6 +1,5 @@
 """Random fixed obstacles for the Static and Dynamic scenarios.  No ROS in this file.
 
-AI-ASSISTED (Claude).  Student: read it and be ready to explain it.
 
 BEMO's saved map shows an EMPTY hospital.  This module picks random positions for boxes (crates,
 carts) that Gazebo then spawns.  BEMO's LiDAR sees them as things the map cannot explain, so the

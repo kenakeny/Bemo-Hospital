@@ -114,6 +114,8 @@ class FleetCoordinator(Node):
                 lambda msg, r=rid: self.on_rear_scan(r, msg),
                 qos_profile_sensor_data,
             )
+            # publish TwistStamped directly to diff_drive_controller instead of spawning
+            # 3 cmd_vel_relay nodes (those burned ~105% CPU in WSL listening to 1kHz /clock)
             self.cmd_pubs[rid] = self.create_publisher(
                 TwistStamped, f"/{rid}/diff_drive_controller/cmd_vel", 10
             )
@@ -169,7 +171,7 @@ class FleetCoordinator(Node):
         ctrl_kwargs = {
             "algorithm": str(self.param("algorithm")),
             "controller": str(self.param("controller")),
-            "smooth": False,
+            "smooth": False,  # line-of-sight smoothing made robots hug doorway frames
             "speed": speed,
             "lookahead": float(self.param("lookahead")),
             "radius": float(self.param("robot_radius")),
@@ -368,6 +370,8 @@ class FleetCoordinator(Node):
                 self.fleet.poses[rid] = pose
                 beacon = self.fleet.beacons.get(rid)
                 if beacon is not None:
+                    # refresh every peer pose before stepping any robot so robot 1 doesnt
+                    # paint robots 2 & 3 into DynamicLayer as static walls at startup
                     beacon.x, beacon.y, beacon.theta, beacon.stamp = pose.x, pose.y, pose.theta, now
 
         for rid in self.robot_ids:

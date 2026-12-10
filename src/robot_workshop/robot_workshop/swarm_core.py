@@ -212,10 +212,13 @@ def encode_assignment(indices: list[int], num_robots: int) -> np.ndarray:
 
 def estimate_travel_distance(a_xy: tuple[float, float], b_xy: tuple[float, float]) -> float:
     """Corridor-aware travel distance (routes through central corridor y=0 when crossing rooms)."""
+    # PSO evaluates hundreds of candidate allocations per call; running A* for every
+    # particle would be way too slow, so this approximates walking distance instead.
+    # doesnt need to be exact since PSO only uses it to rank allocations.
     ax, ay = float(a_xy[0]), float(a_xy[1])
     bx, by = float(b_xy[0]), float(b_xy[1])
     if (ay > 1.5 and by < -1.5) or (ay < -1.5 and by > 1.5) or abs(ay - by) > 3.0:
-        return abs(ay) + abs(bx - ax) + abs(by)
+        return abs(ay) + abs(bx - ax) + abs(by)  # force path through central corridor y=0
     return 0.7 * math.hypot(bx - ax, by - ay) + 0.3 * (abs(bx - ax) + abs(by - ay))
 
 
@@ -269,16 +272,19 @@ def _evaluate_assignment(
     c_robots = [0.0] * num_robots
     urgent_sum = 0.0
     for r_idx, assigned in enumerate(buckets):
+        # emergencies go first so routine orders dont delay them
         assigned.sort(key=lambda pair: (-pair[1].priority, pair[0]))
         pos, clk = robot_init[r_idx]
         for _, task in assigned:
             dur, pos = estimate_task_duration(pos, task, nominal_speed, dwell_pickup_s, dwell_drop_s)
             clk += dur
-            if task.priority >= 5:
+            if task.priority >= 5:  # emergency threshold
                 urgent_sum += clk
         c_robots[r_idx] = clk
 
     makespan = max(c_robots) if c_robots else 0.0
+    # makespan is the main objective; small 0.15 weight breaks ties toward balanced load
+    # while 2.5 keeps urgent deliveries finishing as early as possible
     fitness = makespan + 0.15 * sum(c_robots) + 2.5 * urgent_sum
     return float(fitness), float(makespan)
 
@@ -411,6 +417,8 @@ class DiscretePSOScheduler(_BaseScheduler):
         init = _extract_robot_init(robot_ids, robot_states)
         rng = np.random.default_rng(self.seed if seed is None else int(seed))
 
+        # seed particle 0 with greedy priority+distance so PSO is guaranteed to be
+        # at least as good as the greedy baseline even with a small 24x35 budget
         pos = rng.uniform(0.0, 1.0, size=(self.swarm_size, n_tasks))
         pos[0] = encode_assignment(
             _greedy_priority_distance(valid, robot_ids, init, self.nominal_speed, self.dwell_pickup_s, self.dwell_drop_s),
@@ -776,7 +784,10 @@ class PeerSafetyGuard:
         else:
             self._yield_timers[robot_id] = 0.0
 
-        v_eff = 0.0 if should_yield else cmd_v
+        # check hard_stop before update_deadlock so nose-to-nose stops pass v_eff=0;
+        # passing raw cmd_v (0.35 m/s) hid the freeze from the <0.10 m/s deadlock detector
+        is_hard_stop = closest_d < self.HARD_PEER_DIST and self._peer_is_ahead(pose, (closest.x, closest.y))
+        v_eff = 0.0 if (should_yield or is_hard_stop) else cmd_v
         self.update_deadlock(robot_id, pose, v_eff, my_priority, peer_beacons, now, dt=dt, my_state=my_state)
 
         # Union nearby peers' lookahead paths so a yielding robot avoids all nearby paths in a 3-robot cluster.
@@ -918,19 +929,19 @@ class SwarmFleet:
             states[rid] = {"pose": Pose(end_xy[0], end_xy[1], pose.theta), "remaining_s": rem_s}
         return states
 
-    def _preempt_for_emergency(self, urgent_task: DeliveryTask, t: float) -> None:
-        """If all robots run lower-priority tasks, pause the closest one so emergency starts now."""
+    def _preempt_for_emergency(self, urgent_task: DeliveryTask, t: float) -> bool:
+        """If all robots run lower-priority tasks, pause the closest one and assign the emergency directly."""
         if urgent_task.priority < 5 or any(ctrl.active is None for ctrl in self.controllers.values()):
-            return
+            return False
         candidates = [(rid, ctrl) for rid, ctrl in self.controllers.items() if should_preempt(ctrl.active, urgent_task)]
         if not candidates:
-            return
+            return False
         stop_xy = find_place(urgent_task.pickup) if (urgent_task.pickup and urgent_task.stage == "pickup") else find_place(urgent_task.destination)
         best_rid, best_ctrl = min(
             candidates,
             key=lambda item: (
-                item[1].active.priority,
                 math.hypot(self.poses[item[0]].x - stop_xy[0], self.poses[item[0]].y - stop_xy[1]) if stop_xy else 0.0,
+                item[1].active.priority,
             ),
         )
         interrupted = best_ctrl.active
@@ -946,8 +957,12 @@ class SwarmFleet:
             self.assigned_queues[best_rid].append(interrupted)
         else:
             self.pending_tasks.append(interrupted)
+        # submit directly to the preempted robot instead of pending_tasks, otherwise
+        # reallocate() can hand the emergency to a busy peer while this robot resumes its old task
+        best_ctrl.submit(urgent_task, t=t)
         self.preemptions += 1
         self._emit(t, "FLEET_PREEMPT", best_rid, f"preempted {interrupted.task_id} for {urgent_task.task_id}")
+        return True
 
     def submit_task(self, task: DeliveryTask | dict[str, Any], t: float | None = None) -> tuple[bool, str]:
         return self.submit_tasks([task], t=t)[0][1:]
@@ -975,8 +990,8 @@ class SwarmFleet:
             self.known_ids.add(task.task_id)
             if task.priority >= 5:
                 has_emergency = True
-            self._preempt_for_emergency(task, self.t)
-            self.pending_tasks.append(task)
+            if not self._preempt_for_emergency(task, self.t):
+                self.pending_tasks.append(task)
             accepted += 1
             outcomes.append((task.task_id, True, "accepted"))
             self._emit(self.t, "ACCEPTED", task.task_id, f"priority {task.priority}, auth {task.authorization}")
@@ -1115,7 +1130,9 @@ class SwarmFleet:
         )
         if ctrl.controller not in ("ddqn", "ppo") or os.environ.get("BEMO_RL_SHIELD", "1") != "0":
             v_out, w_out = ctrl.wall_guard(pose, v_out, w_out)   # peer steering is not wall-checked
-        if action in ("yield_reservation", "yield_pull_aside", "hard_stop") and ctrl.progress_pose is not None:
+        # only pause the 8s stuck-progress timer during intentional yielding, not hard_stop,
+        # so the stuck recovery backstop still fires if two robots stay nose-to-nose
+        if action in ("yield_reservation", "yield_pull_aside") and ctrl.progress_pose is not None:
             ctrl.progress_t += ctrl.dt
         if self.safety.consume_replan_request(robot_id) and ctrl.active is not None:
             if peer_xys:
