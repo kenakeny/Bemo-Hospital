@@ -34,8 +34,7 @@ The main comparison is how the robot drives the same route with **Pure Pursuit**
 | **Deliveries** | Priority queue, emergency preemption, and task resumption |
 | **Restricted access** | Authorization levels for ICU and Operating Theatre |
 | **Multi-robot swarm** | 3× BEMO fleet with **Discrete PSO** allocation, `/fleet/*` comms, doorway reservations, and prioritized path-penalty planning |
-| **Natural-language orders** | Type an order in plain English on the panel, it becomes delivery tasks (Gemini, Ollama, or an offline regex parser) |
-| **Evaluation** | Offline benchmarks, Gazebo scenarios, event history, and CSV metrics |
+| **Evaluation** | Live Gazebo Harmonic scenarios, event history, and CSV metrics |
 
 ## 🧱 Architecture
 
@@ -116,17 +115,6 @@ Use the same sourced Ubuntu/WSL terminal from the build step. Pick the panel for
 3. Submit a delivery with **Send BEMO**, or use **Queue the scenario's demo deliveries** on the single-robot panel and **Queue 6-Task Concurrent Batch** on the fleet panel. Both panels start with an empty delivery queue.
 
 To compare planners on the same layout, use **Same layout** and keep the **Layout #** fixed on the single-robot panel.
-
-### Natural-language orders
-
-
-| Backend | Used when |
-| --- | --- |
-| Gemini | `GEMINI_API_KEY` is set (`GEMINI_MODEL` to pick the model) |
-| Ollama | a local Ollama answers at `OLLAMA_URL` (`OLLAMA_MODEL`) |
-| Offline regex parser | always there, no network needed |
-
-This is a proof of concept. Whatever comes back is clamped and checked against the same place names and access rules as a typed task, so a made-up room or an ICU order without clearance still gets rejected. The authorization level comes from the order text though, so if the text says "level 3" it gets level 3, same as typing `--authorization 3`.
 
 ## Run from the terminal
 
@@ -234,27 +222,14 @@ The validation dots in the plot use the training LiDAR noise; the success / coll
 
 **Safety layer** (around the policy, not inside it): `Navigator.step` stops forward motion when the front LiDAR minimum is below `stop_distance` and eases down to 25 % speed below `slow_distance`; `wall_guard` in `scenario_core.py` drops forward speed if the next 0.6 s arc would put the body on a mapped wall; if the policy makes no path progress for `RL_STALL_S = 4 s`, pure pursuit drives for `RL_FALLBACK_S = 3 s`. `BEMO_RL_SHIELD=0` turns off the stall fallback and the wall guard (the front stop stays). Without that layer the policies are not collision-free: on the 30 held-out validation episodes of the training env (0.35 m/s) the shipped DDQN reaches the goal in 77–80 % and collides in 13–17 %, the shipped PPO 80 % / 13 %; the offline comparison reports collision time and how often Pure Pursuit took over. The live benchmark reports delivery outcomes, time and distance.
 
-**Hybrid option (`hybrid_ddqn` / `hybrid_ppo`)**: the Lab 9 idea flipped around. Pure pursuit drives, and the RL policy only takes over for 3 s when BEMO moved less than 0.12 m in 2 s *and* something is under 0.55 m in front (max 12 takeovers per route). The numbers come from `starters/lab09/hybrid.py`.
-
-Offline, one run per scenario (astar8, 0.35 m/s, every task completed):
-
-| Controller | Total sim time | Person contact | RL driving (high traffic / emergency) |
-| --- | --- | --- | --- |
-| pursuit | 1309 s | 3.1 s | n/a |
-| ddqn | **1083 s** | 0 s | ~100 % |
-| ppo | 1099 s | 2.9 s | ~100 % |
-| hybrid_ddqn | 1300 s | 0 s | 8.4 % / 2.3 % |
-| hybrid_ppo | 1344 s | 0 s | 9.7 % / 2.6 % |
-
-What this says: in static, dynamic and emergency reroute the hybrid never triggers, so it *is* pursuit. When it does trigger it helps safety (emergency: no contact and ≥ 0.42 m clearance vs pursuit's 3.1 s and 0.18 m) but it's slower in high traffic (451–495 s vs 434 s). RL as the main driver is still ~17 % faster overall, which is why that stays the default RL mode. One run per scenario, offline only, so treat the gaps as a direction not a final verdict.
+**Hybrid option (`hybrid_ddqn` / `hybrid_ppo`)**: Pure pursuit drives open corridors, and the RL policy takes over for 3 s when BEMO moved less than 0.12 m in 2 s *and* something is under 0.55 m in front (max 12 takeovers per route).
 
 ```bash
-python3 tools/run_scenarios.py --scenario static --algorithm astar8 --controller ddqn         # offline
 ros2 launch robot_workshop delivery_scenario.launch.py scenario:=static algorithm:=astar8 controller:=ddqn auto_tasks:=true
-BEMO_DDQN_MODEL=/path/to/other.npz python3 tools/run_scenarios.py --scenario static --algorithm astar8 --controller ddqn   # BEMO_PPO_MODEL for PPO
+ros2 launch robot_workshop delivery_scenario.launch.py scenario:=dynamic algorithm:=astar8 controller:=ppo auto_tasks:=true
 ```
 
-Results: [`results/rl/RL_COMPARISON.md`](results/rl/RL_COMPARISON.md) and [`results/gazebo/GAZEBO_BENCHMARK.md`](results/gazebo/GAZEBO_BENCHMARK.md) (see [`results/INDEX.md`](results/INDEX.md) for all subsystem benchmarks).
+Live Gazebo results: [`results/gazebo/GAZEBO_BENCHMARK.md`](results/gazebo/GAZEBO_BENCHMARK.md) and [`results/gazebo/video_comparison/VIDEO_COMPARISON.md`](results/gazebo/video_comparison/VIDEO_COMPARISON.md) (see [`results/INDEX.md`](results/INDEX.md) for all subsystem benchmarks).
 
 ## 🚑 Delivery Management
 
@@ -321,22 +296,11 @@ See [`_evaluate_assignment`](src/robot_workshop/robot_workshop/swarm_core.py#L25
 Instead of relying only on `slam_toolbox`, we also wrote a standalone C++17 correlative scan-matching + log-odds Bresenham mapper (`src/bemo_control/cpp_slam/`) with a 1-to-1 Python reference (`py_slam.py`) so we could verify numerical parity and measure the real C++ vs Python gap.
 
 ```bash
-python3 tools/benchmark_c_slam.py                  # offline C++17 vs Python parity benchmark
 python3 tools/record_cpp_slam.py --slam cpp        # live Gazebo + RViz tour with bemo_slam_node
 python3 tools/record_cpp_slam.py --slam og         # same tour with slam_toolbox for comparison
 ```
 
-- **Offline parity ([`CPP_SLAM_BENCHMARK.md`](results/slam/CPP_SLAM_BENCHMARK.md)):** Standalone C++17 ran the 180-scan hospital tour in `190.0 ms` (`1.06 ms/scan`) vs `44.5 s` in pure Python (`234.4×` faster), with `100.00%` OccupancyGrid cell agreement and a `55.1%` position RMSE drop over raw odometry (`1.302 m` → `0.584 m`).
 - **Live Gazebo ([`CPP_SLAM_LIVE_METRICS.md`](results/slam/CPP_SLAM_LIVE_METRICS.md) vs [`OG_SLAM_LIVE_METRICS.md`](results/slam/OG_SLAM_LIVE_METRICS.md)):** On the same `auto_map_tour.py` run, `bemo_slam_node` held a flat `33.2 MB` RSS (`10.98%` median CPU) compared to `slam_toolbox` at `55.6 MB` mean / `66.1 MB` peak RSS (`11.98%` median CPU). We report median CPU here because WSL2 `/proc` jiffy counters logged a few single-tick clock-jump spikes in both runs; those numbers are from one tour per backend, not a multi-seed average.
-
-### Offline checks
-
-Quick checks without Gazebo:
-
-```bash
-python3 tools/offline_nav_check.py
-python3 tools/run_scenarios.py
-```
 
 ### Unit tests
 
@@ -362,7 +326,6 @@ The three ignored files are the ament linters, they need a full colcon setup. Th
 - Full Gazebo runs may differ because of localization, control timing, and physics, even when the search algorithm is deterministic.
 - The RL controllers (`controller:=ddqn|ppo`) are not collision-free on their own; the safety layer described in [Reinforcement Learning Controller](#-reinforcement-learning-controller) helps the robot stop, replan or recover. Both shipped models were trained at 0.35 m/s by `results/rl/experiments/retrain_035/train_all.py` (which uses `tools/train_24sector.py`); `train_shipped.py` reproduces just those two.
 - A training episode is capped at 450 steps of 0.1 s, so at 0.35 m/s the policy can cover about 15.75 m at most. Legs longer than ~13 m (once you count turning) basically can't be finished in training, so the policies saw fewer long corridor runs than the hospital actually has.
-- Plain PPO still touches a person in the emergency scenario offline (2.9 s, min clearance −0.04 m). DDQN and both hybrids don't.
 
 ## 🛠️ Troubleshooting
 
