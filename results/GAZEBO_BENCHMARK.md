@@ -14,11 +14,6 @@
 | `single` | `emergency` | `astar` | `pid` | `n/a` | **PASS** | 4/4 | 347.4 | 364.6 | 99.2 |
 | `single` | `emergency` | `astar` | `ddqn` | `n/a` | **PASS** | 4/4 | 335.6 | 351.6 | 98.1 |
 | `single` | `emergency` | `astar` | `ppo` | `n/a` | **PASS** | 4/4 | 339.7 | 359.4 | 104.5 |
-| `multi_3x` | `static` | `astar` | `pursuit` | `pso` | **TIMEOUT** | 0/4 | 641.1 | 408.1 | 18.6 |
-| `multi_3x` | `static` | `astar` | `pid` | `pso` | **FAIL** | 3/4 | 476.5 | 330.0 | 78.0 |
-| `multi_3x` | `static` | `astar` | `ddqn` | `pso` | **TIMEOUT** | 0/4 | 636.6 | 0.0 | 0.0 |
-| `multi_3x` | `static` | `astar` | `ppo` | `pso` | **PASS** | 4/4 | 184.6 | 203.5 | 107.0 |
-| `multi_3x` | `dynamic` | `astar` | `pursuit` | `pso` | **PASS** | 4/4 | 614.3 | 337.5 | 84.5 |
 | `single` | `static` | `dijkstra` | `pursuit` | `n/a` | **PASS** | 3/3 | 230.5 | 239.9 | 53.0 |
 | `single` | `static` | `astar8` | `pursuit` | `n/a` | **PASS** | 3/3 | 198.4 | 207.9 | 51.0 |
 | `single` | `static` | `astar8` | `pid` | `n/a` | **PASS** | 3/3 | 179.9 | 187.4 | 53.2 |

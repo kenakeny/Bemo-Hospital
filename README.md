@@ -18,7 +18,7 @@
 
 We give BEMO a pickup, a destination and a priority. For example, it can collect medication at Pharmacy and take it to Ward. If an urgent ICU order comes in along the way, we can check which delivery it handles first and whether it resumes the interrupted one.
 
-The main comparison is how the robot drives the same route with **Pure Pursuit**, **PID**, **Double DQN** and **PPO**. In the fleet version, we also decide which of three robots should take each order.
+The main comparison is how the robot drives the same route with **Pure Pursuit**, **PID**, **Double DQN** and **PPO** (plus a Lab 9 style **hybrid** of pursuit and RL as an extra option). In the fleet version, we also decide which of three robots should take each order.
 
 ## ✨ Features
 
@@ -29,11 +29,12 @@ The main comparison is how the robot drives the same route with **Pure Pursuit**
 | **Mapping** | SLAM Toolbox, saved 5 cm occupancy grid |
 | **Localization** | AMCL with a saved map |
 | **Global planning** | Custom **8-connected A\* (`astar8`, default)**, 4-connected **astar** and **Dijkstra** |
-| **Local control** | **Pure Pursuit**, **PID**, and trained **Double DQN** / **PPO** RL policies |
+| **Local control** | **Pure Pursuit**, **PID**, trained **Double DQN** / **PPO** RL policies, and `hybrid_ddqn` / `hybrid_ppo` (pursuit drives, RL gets you unstuck) |
 | **Obstacle handling** | Live LiDAR detections, waiting, replanning, and recovery behaviour |
 | **Deliveries** | Priority queue, emergency preemption, and task resumption |
 | **Restricted access** | Authorization levels for ICU and Operating Theatre |
 | **Multi-robot swarm** | 3× BEMO fleet with **Discrete PSO** allocation, `/fleet/*` comms, doorway reservations, and prioritized path-penalty planning |
+| **Natural-language orders** | Type an order in plain English on the panel, it becomes delivery tasks (Gemini, Ollama, or an offline regex parser) |
 | **Evaluation** | Offline benchmarks, Gazebo scenarios, event history, and CSV metrics |
 
 ## 🧱 Architecture
@@ -116,6 +117,18 @@ Use the same sourced Ubuntu/WSL terminal from the build step. Pick the panel for
 
 To compare planners on the same layout, use **Same layout** and keep the **Layout #** fixed on the single-robot panel.
 
+### Natural-language orders
+
+Both panels have a **Natural-Language Order** box. Type something like "blood sample from the lab to ICU, urgent, level 2" and it turns into normal delivery tasks (`POST /api/nl_order`, parser in [`llm_dispatcher.py`](src/robot_workshop/robot_workshop/llm_dispatcher.py)).
+
+| Backend | Used when |
+| --- | --- |
+| Gemini | `GEMINI_API_KEY` is set (`GEMINI_MODEL` to pick the model) |
+| Ollama | a local Ollama answers at `OLLAMA_URL` (`OLLAMA_MODEL`) |
+| Offline regex parser | always there, no network needed |
+
+This is a proof of concept. Whatever comes back is clamped and checked against the same place names and access rules as a typed task, so a made-up room or an ICU order without clearance still gets rejected. The authorization level comes from the order text though, so if the text says "level 3" it gets level 3, same as typing `--authorization 3`.
+
 ## Run from the terminal
 
 Run these commands from the workspace with the same setup as in [Build](#build). The ROS 2 launch files start Gazebo and the nodes for each run.
@@ -129,7 +142,7 @@ ros2 launch robot_workshop delivery_scenario.launch.py \
   scenario:=static algorithm:=astar8 controller:=pursuit auto_tasks:=true
 ```
 
-> Change the algorithm to `astar` (4-connected) or `dijkstra`, the controller to `pid`, `ddqn`, or `ppo`, or the scenario to `dynamic` or `emergency` as needed.
+> Change the algorithm to `astar` (4-connected) or `dijkstra`, the controller to `pid`, `ddqn`, `ppo`, `hybrid_ddqn` or `hybrid_ppo`, or the scenario to `dynamic` or `emergency` as needed.
 
 Set `auto_tasks:=false` if you want to send your own orders.
 
@@ -207,13 +220,12 @@ The local controller can be a trained **Double DQN** (`controller:=ddqn`) or **P
 **Training**: DDQN is Double DQN (online net selects the next action, target net scores it) with Huber loss and soft target updates (τ = 0.005), 2×128 ReLU, 1000 episodes, ε 1.0 → 0.05. PPO uses the clipped surrogate with GAE, 2×64 tanh, 400 000 steps. Every episode randomises the scenario (static 20 % / dynamic 45 % / high-traffic 35 %), the route between 5 rooms, the start point, the yaw (full ±π on half of the resets) and the LiDAR noise (σ ∈ [0.005, 0.04] m). `train_24sector.py` validates every 100 episodes (PPO: every 15 updates) on the 30 fixed `VAL_OPT_SEEDS` from `tools/optuna_tune_rl.py`, keeps the best checkpoint and reports it on the unseen `VAL_HOLD_SEEDS`. `tools/train_rl.py` trains the 12-sector variants and keeps the best rolling training score instead. Both shipped models were trained at the test speed (0.35 m/s) by one script, which runs 2 DDQN seeds (24 sectors) and 3 PPO seeds (12 sectors, Optuna-tuned 2×64) in parallel; the shipped ones (DDQN seed 7, PPO seed 42) were picked on validation:
 
 ```bash
-python results/rl_experiments/retrain_035/train_all.py      # ~15 min on CPU -> results/rl_experiments/retrain_035/<algo>_s<seed>/
-cp results/rl_experiments/retrain_035/ddqn_s7/ddqn_24sector.npz src/bemo_control/models/bemo_ddqn.npz
-cp results/rl_experiments/retrain_035/ppo_s42/ppo_24sector.npz  src/bemo_control/models/bemo_ppo.npz   # 12-sector despite the file name
+python results/rl_experiments/retrain_035/train_shipped.py    # retrains only the two shipped models and checks them against src/bemo_control/models/
+python results/rl_experiments/retrain_035/train_all.py        # the full seed sweep, ~15 min on CPU -> results/rl_experiments/retrain_035/<algo>_s<seed>/
 python results/rl_experiments/retrain_035/plot_curves.py      # training curves from the per-episode logs
 ```
 
-Training is deterministic (re-running the script reproduces the shipped weights byte for byte). Each run logs every episode (`*_episodes.csv`: step, return, outcome) and every validation check (`*_val.csv`):
+Training is deterministic. `train_shipped.py` reruns DDQN seed 7 and PPO seed 42 with the exact settings the shipped models used and prints MATCH if the md5 is the same as `bemo_ddqn.npz` / `bemo_ppo.npz` (it is, for both). It writes to `retrain_035/shipped_repro/` and never touches the shipped files. Each run logs every episode (`*_episodes.csv`: step, return, outcome) and every validation check (`*_val.csv`):
 
 ![RL training curves](results/rl_training_curves_035.png)
 
@@ -222,6 +234,20 @@ The validation dots in the plot use the training LiDAR noise; the success / coll
 **Sim-to-live alignment**: the training env, the offline simulator and the live `delivery_manager` share the fixed RL lookahead `RL_LOOKAHEAD = 0.60 m`, a 10 Hz policy (the 20 Hz `Navigator` reuses each action for 2 ticks), the speed `RL_MAX_SPEED = 0.35 m/s` (the same speed as training, the offline benchmark and Gazebo) and the command slew limiter `motion.slew` (0.7 m/s² up, 2.0 m/s² down, 3.5 rad/s²).
 
 **Safety layer** (around the policy, not inside it): `Navigator.step` stops forward motion when the front LiDAR minimum is below `stop_distance` and eases down to 25 % speed below `slow_distance`; `wall_guard` in `scenario_core.py` drops forward speed if the next 0.6 s arc would put the body on a mapped wall; if the policy makes no path progress for `RL_STALL_S = 4 s`, pure pursuit drives for `RL_FALLBACK_S = 3 s`. `BEMO_RL_SHIELD=0` turns off the stall fallback and the wall guard (the front stop stays). Without that layer the policies are not collision-free: on the 30 held-out validation episodes of the training env (0.35 m/s) the shipped DDQN reaches the goal in 77–80 % and collides in 13–17 %, the shipped PPO 80 % / 13 %; the offline comparison reports collision time and how often Pure Pursuit took over. The live benchmark reports delivery outcomes, time and distance.
+
+**Hybrid option (`hybrid_ddqn` / `hybrid_ppo`)**: the Lab 9 idea flipped around. Pure pursuit drives, and the RL policy only takes over for 3 s when BEMO moved less than 0.12 m in 2 s *and* something is under 0.55 m in front (max 12 takeovers per route). The numbers come from `starters/lab09/hybrid.py`.
+
+Offline, one run per scenario (astar8, 0.35 m/s, every task completed):
+
+| Controller | Total sim time | Person contact | RL driving (high traffic / emergency) |
+| --- | --- | --- | --- |
+| pursuit | 1309 s | 3.1 s | n/a |
+| ddqn | **1083 s** | 0 s | ~100 % |
+| ppo | 1099 s | 2.9 s | ~100 % |
+| hybrid_ddqn | 1300 s | 0 s | 8.4 % / 2.3 % |
+| hybrid_ppo | 1344 s | 0 s | 9.7 % / 2.6 % |
+
+What this says: in static, dynamic and emergency reroute the hybrid never triggers, so it *is* pursuit. When it does trigger it helps safety (emergency: no contact and ≥ 0.42 m clearance vs pursuit's 3.1 s and 0.18 m) but it's slower in high traffic (451–495 s vs 434 s). RL as the main driver is still ~17 % faster overall, which is why that stays the default RL mode. One run per scenario, offline only, so treat the gaps as a direction not a final verdict.
 
 ```bash
 python3 tools/run_scenarios.py --scenario static --algorithm astar8 --controller ddqn         # offline
@@ -300,6 +326,15 @@ python3 tools/offline_nav_check.py
 python3 tools/run_scenarios.py
 ```
 
+### Unit tests
+
+```bash
+cd src/robot_workshop
+python3 -m pytest test -q --ignore=test/test_flake8.py --ignore=test/test_pep257.py --ignore=test/test_copyright.py
+```
+
+The three ignored files are the ament linters, they need a full colcon setup. The rest (planner, task queue, scenarios, RL, hybrid switching, swarm, NL parser) run in a few seconds.
+
 ### Logs
 
 | Location | Contents |
@@ -313,7 +348,9 @@ python3 tools/run_scenarios.py
 - Human agents follow scripted routes and may walk into a stationary BEMO rather than yielding.
 - A planned collision-free route does not guarantee collision-free execution, especially near doorways.
 - Full Gazebo runs may differ because of localization, control timing, and physics, even when the search algorithm is deterministic.
-- The RL controllers (`controller:=ddqn|ppo`) are not collision-free on their own; the safety layer described in [Reinforcement Learning Controller](#-reinforcement-learning-controller) helps the robot stop, replan or recover. Both shipped models were trained at 0.35 m/s by `results/rl_experiments/retrain_035/train_all.py` (which uses `tools/train_24sector.py`).
+- The RL controllers (`controller:=ddqn|ppo`) are not collision-free on their own; the safety layer described in [Reinforcement Learning Controller](#-reinforcement-learning-controller) helps the robot stop, replan or recover. Both shipped models were trained at 0.35 m/s by `results/rl_experiments/retrain_035/train_all.py` (which uses `tools/train_24sector.py`); `train_shipped.py` reproduces just those two.
+- A training episode is capped at 450 steps of 0.1 s, so at 0.35 m/s the policy can cover about 15.75 m at most. Legs longer than ~13 m (once you count turning) basically can't be finished in training, so the policies saw fewer long corridor runs than the hospital actually has.
+- Plain PPO still touches a person in the emergency scenario offline (2.9 s, min clearance −0.04 m). DDQN and both hybrids don't.
 
 ## 🛠️ Troubleshooting
 

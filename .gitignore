@@ -43,3 +43,4 @@ CODEBASE_AUDIT.md
 FIX_PLAN.md
 FIX_RESULTS.md
 results/*.db
+results/backups/
