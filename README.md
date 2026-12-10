@@ -58,17 +58,18 @@ flowchart TD
 ```text
 student_ws/
 ├── src/
-│   ├── bemo_control/          # Robot URDF/Xacro, Gazebo world, saved maps, RL models (.npz/.pt)
-│   ├── robot_workshop/        # Planning, controllers, RL policy, delivery & fleet nodes
-│   └── hospital_obstacles/    # Simulated people and movement configurations
+│   ├── bemo_control/          # Robot URDF/Xacro, Gazebo world, saved maps, RL models (.npz), C++17 SLAM
+│   ├── robot_workshop/        # Planners, controllers, RL inference, delivery & 3-robot fleet nodes
+│   └── hospital_obstacles/    # Scripted hospital staff, patients & visitors
 ├── tools/
-│   ├── control_panel.py       # Single-robot browser control panel (:8765)
-│   ├── multi_control_panel.py # 3-robot fleet browser control panel (:8766)
+│   ├── control_panel.py       # Single-robot browser panel (:8765)
+│   ├── multi_control_panel.py # 3-robot fleet browser panel (:8766)
 │   ├── panel/index.html       # Single-robot browser UI
-│   ├── train_rl.py            # Offline PyTorch trainer for Double DQN & PPO
-│   ├── benchmark_rl.py        # 4-way controller benchmark (Pursuit vs PID vs DDQN vs PPO)
-│   ├── offline_nav_check.py   # Route-planning benchmark
-│   └── run_scenarios.py       # Offline scenario tests
+│   ├── train_rl.py            # PyTorch trainer for Double DQN & PPO
+│   ├── gazebo_benchmark.py    # Timed live Gazebo benchmark suite
+│   ├── prepare_video.py       # 5-config Gazebo comparison runner
+│   └── record_cpp_slam.py     # Live Gazebo SLAM + CPU/RAM logger
+└── results/                   # Live Gazebo, SLAM, RL & swarm benchmarks (see results/INDEX.md)
 ```
 
 ## 🚀 Getting Started
@@ -171,7 +172,7 @@ ros2 launch bemo_control spawn.launch.py obstacle_scenario:=static
 
 BEMO builds an occupancy grid using **SLAM Toolbox** and can later navigate using a saved map and **AMCL**. The planner inflates occupied cells to account for robot clearance and restricts access to protected departments.
 
-We give **astar** and **Dijkstra** the same map and room restrictions. Dijkstra expands the lowest-cost route so far. astar also estimates how far each candidate is from the goal. Optional wall-proximity penalties can encourage paths with more clearance from doorframes. `astar8` (8-connected A\*, `path_tools.search8`) is the default everywhere: offline it was the fastest planner for Pure Pursuit, DDQN and PPO (PID is the exception), see [`results/rl/RL_COMPARISON.md`](results/rl/RL_COMPARISON.md). In the fleet, each robot adds a soft cost along higher-priority robots' remaining routes before it plans (prioritized planning, in the spirit of Silver's Cooperative A\*, but spatial rather than space-time) and doorways are reserved on `/fleet/reservations`. The path is then followed using **Pure Pursuit**, **PID**, or trained **Double DQN** / **PPO** RL policies.
+Both **A\*** and **Dijkstra** plan on the same inflated hospital map with restricted rooms hard-blocked. `astar8` (8-connected A\*, `path_tools.search8`) is the default because diagonal steps cut sharp doorway zig-zags and shorten routes across the 24×14 m layout (see [`results/gazebo/GAZEBO_BENCHMARK.md`](results/gazebo/GAZEBO_BENCHMARK.md)). In 3-robot fleet mode, each robot stamps a soft distance-decayed cost along higher-priority peers' remaining paths before planning and reserves shared doorways on `/fleet/reservations`. Routes are tracked by **Pure Pursuit**, **PID**, **Double DQN**, **PPO**, or the hybrid controllers.
 
 The YAML file describes the saved map. The PGM file contains the grid itself.
 
@@ -218,9 +219,9 @@ Training is deterministic. `train_shipped.py` reruns DDQN seed 7 and PPO seed 42
 
 The validation dots in the plot use the training LiDAR noise; the success / collision figures quoted below are on noise-free LiDAR.
 
-**Sim-to-live alignment**: the training env, the offline simulator and the live `delivery_manager` share the fixed RL lookahead `RL_LOOKAHEAD = 0.60 m`, a 10 Hz policy (the 20 Hz `Navigator` reuses each action for 2 ticks), the speed `RL_MAX_SPEED = 0.35 m/s` (the same speed as training, the offline benchmark and Gazebo) and the command slew limiter `motion.slew` (0.7 m/s² up, 2.0 m/s² down, 3.5 rad/s²).
+**Training-to-Gazebo alignment:** the training env and live `delivery_manager` / `fleet_node` share the same RL lookahead (`RL_LOOKAHEAD = 0.60 m`), 10 Hz policy rate (the 20 Hz `Navigator` holds each RL action for 2 ticks), cruise speed (`RL_MAX_SPEED = 0.35 m/s`), and slew-rate limiter (`motion.slew`: 0.7 m/s² accel, 2.0 m/s² braking, 3.5 rad/s² turn).
 
-**Safety layer** (around the policy, not inside it): `Navigator.step` stops forward motion when the front LiDAR minimum is below `stop_distance` and eases down to 25 % speed below `slow_distance`; `wall_guard` in `scenario_core.py` drops forward speed if the next 0.6 s arc would put the body on a mapped wall; if the policy makes no path progress for `RL_STALL_S = 4 s`, pure pursuit drives for `RL_FALLBACK_S = 3 s`. `BEMO_RL_SHIELD=0` turns off the stall fallback and the wall guard (the front stop stays). Without that layer the policies are not collision-free: on the 30 held-out validation episodes of the training env (0.35 m/s) the shipped DDQN reaches the goal in 77–80 % and collides in 13–17 %, the shipped PPO 80 % / 13 %; the offline comparison reports collision time and how often Pure Pursuit took over. The live benchmark reports delivery outcomes, time and distance.
+**Safety layer (outside the policy, not inside it):** raw RL policies aren't collision-free on their own—on 30 held-out validation episodes in the training env, shipped DDQN reaches the goal 77–80% of the time (13–17% collisions) and shipped PPO 80% / 13%. In Gazebo, a deterministic shield wraps every RL command: `Navigator.step` stops forward motion below `stop_distance` and slows below `slow_distance`, `wall_guard` blocks forward arcs that would clip a mapped wall, rear LiDAR gates reverse (`> 0.50 m`), and if path progress stalls for `4 s`, Pure Pursuit takes over for `3 s`. Setting `BEMO_RL_SHIELD=0` disables the wall guard and stall fallback for ablations. Live Gazebo outcomes, sim times, and distances are in [`results/gazebo/GAZEBO_BENCHMARK.md`](results/gazebo/GAZEBO_BENCHMARK.md).
 
 **Hybrid option (`hybrid_ddqn` / `hybrid_ppo`)**: Pure pursuit drives open corridors, and the RL policy takes over for 3 s when BEMO moved less than 0.12 m in 2 s *and* something is under 0.55 m in front (max 12 takeovers per route).
 
