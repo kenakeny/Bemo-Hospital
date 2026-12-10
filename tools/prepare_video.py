@@ -41,7 +41,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-OUT_DIR = ROOT / "results" / "video_prep"
+OUT_DIR = ROOT / "results" / "gazebo" / "video_comparison"
 
 sys.path.insert(0, str(ROOT / "src" / "robot_workshop"))
 sys.path.insert(0, str(ROOT / "src" / "hospital_obstacles"))

@@ -25,8 +25,8 @@ from pathlib import Path
 os.environ.setdefault("FASTDDS_BUILTIN_TRANSPORTS", "UDPv4")
 
 ROOT = Path(__file__).resolve().parent.parent
-RESULTS_DIR = ROOT / "results"
-RUN_LOGS_DIR = RESULTS_DIR / "gazebo_runs"
+RESULTS_DIR = ROOT / "results" / "gazebo"
+RUN_LOGS_DIR = RESULTS_DIR / "runs"
 
 SINGLE_EXPECTED_OUTCOMES: dict[str, dict[str, str]] = {
     "static": {"S1": "COMPLETED", "S2": "COMPLETED", "S3": "COMPLETED"},

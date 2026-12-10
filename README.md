@@ -119,7 +119,6 @@ To compare planners on the same layout, use **Same layout** and keep the **Layou
 
 ### Natural-language orders
 
-Both panels have a **Natural-Language Order** box. Type something like "blood sample from the lab to ICU, urgent, level 2" and it turns into normal delivery tasks (`POST /api/nl_order`, parser in [`llm_dispatcher.py`](src/robot_workshop/robot_workshop/llm_dispatcher.py)).
 
 | Backend | Used when |
 | --- | --- |
@@ -184,7 +183,7 @@ ros2 launch bemo_control spawn.launch.py obstacle_scenario:=static
 
 BEMO builds an occupancy grid using **SLAM Toolbox** and can later navigate using a saved map and **AMCL**. The planner inflates occupied cells to account for robot clearance and restricts access to protected departments.
 
-We give **astar** and **Dijkstra** the same map and room restrictions. Dijkstra expands the lowest-cost route so far. astar also estimates how far each candidate is from the goal. Optional wall-proximity penalties can encourage paths with more clearance from doorframes. `astar8` (8-connected A\*, `path_tools.search8`) is the default everywhere: offline it was the fastest planner for Pure Pursuit, DDQN and PPO (PID is the exception), see [`results/RL_COMPARISON.md`](results/RL_COMPARISON.md). In the fleet, each robot adds a soft cost along higher-priority robots' remaining routes before it plans (prioritized planning, in the spirit of Silver's Cooperative A\*, but spatial rather than space-time) and doorways are reserved on `/fleet/reservations`. The path is then followed using **Pure Pursuit**, **PID**, or trained **Double DQN** / **PPO** RL policies.
+We give **astar** and **Dijkstra** the same map and room restrictions. Dijkstra expands the lowest-cost route so far. astar also estimates how far each candidate is from the goal. Optional wall-proximity penalties can encourage paths with more clearance from doorframes. `astar8` (8-connected A\*, `path_tools.search8`) is the default everywhere: offline it was the fastest planner for Pure Pursuit, DDQN and PPO (PID is the exception), see [`results/rl/RL_COMPARISON.md`](results/rl/RL_COMPARISON.md). In the fleet, each robot adds a soft cost along higher-priority robots' remaining routes before it plans (prioritized planning, in the spirit of Silver's Cooperative A\*, but spatial rather than space-time) and doorways are reserved on `/fleet/reservations`. The path is then followed using **Pure Pursuit**, **PID**, or trained **Double DQN** / **PPO** RL policies.
 
 The YAML file describes the saved map. The PGM file contains the grid itself.
 
@@ -220,14 +219,14 @@ The local controller can be a trained **Double DQN** (`controller:=ddqn`) or **P
 **Training**: DDQN is Double DQN (online net selects the next action, target net scores it) with Huber loss and soft target updates (τ = 0.005), 2×128 ReLU, 1000 episodes, ε 1.0 → 0.05. PPO uses the clipped surrogate with GAE, 2×64 tanh, 400 000 steps. Every episode randomises the scenario (static 20 % / dynamic 45 % / high-traffic 35 %), the route between 5 rooms, the start point, the yaw (full ±π on half of the resets) and the LiDAR noise (σ ∈ [0.005, 0.04] m). `train_24sector.py` validates every 100 episodes (PPO: every 15 updates) on the 30 fixed `VAL_OPT_SEEDS` from `tools/optuna_tune_rl.py`, keeps the best checkpoint and reports it on the unseen `VAL_HOLD_SEEDS`. `tools/train_rl.py` trains the 12-sector variants and keeps the best rolling training score instead. Both shipped models were trained at the test speed (0.35 m/s) by one script, which runs 2 DDQN seeds (24 sectors) and 3 PPO seeds (12 sectors, Optuna-tuned 2×64) in parallel; the shipped ones (DDQN seed 7, PPO seed 42) were picked on validation:
 
 ```bash
-python results/rl_experiments/retrain_035/train_shipped.py    # retrains only the two shipped models and checks them against src/bemo_control/models/
-python results/rl_experiments/retrain_035/train_all.py        # the full seed sweep, ~15 min on CPU -> results/rl_experiments/retrain_035/<algo>_s<seed>/
-python results/rl_experiments/retrain_035/plot_curves.py      # training curves from the per-episode logs
+python results/rl/experiments/retrain_035/train_shipped.py    # retrains only the two shipped models and checks them against src/bemo_control/models/
+python results/rl/experiments/retrain_035/train_all.py        # the full seed sweep, ~15 min on CPU -> results/rl/experiments/retrain_035/<algo>_s<seed>/
+python results/rl/experiments/retrain_035/plot_curves.py      # training curves from the per-episode logs
 ```
 
 Training is deterministic. `train_shipped.py` reruns DDQN seed 7 and PPO seed 42 with the exact settings the shipped models used and prints MATCH if the md5 is the same as `bemo_ddqn.npz` / `bemo_ppo.npz` (it is, for both). It writes to `retrain_035/shipped_repro/` and never touches the shipped files. Each run logs every episode (`*_episodes.csv`: step, return, outcome) and every validation check (`*_val.csv`):
 
-![RL training curves](results/rl_training_curves_035.png)
+![RL training curves](results/rl/rl_training_curves_035.png)
 
 The validation dots in the plot use the training LiDAR noise; the success / collision figures quoted below are on noise-free LiDAR.
 
@@ -255,7 +254,7 @@ ros2 launch robot_workshop delivery_scenario.launch.py scenario:=static algorith
 BEMO_DDQN_MODEL=/path/to/other.npz python3 tools/run_scenarios.py --scenario static --algorithm astar8 --controller ddqn   # BEMO_PPO_MODEL for PPO
 ```
 
-Results: [`results/RL_COMPARISON.md`](results/RL_COMPARISON.md) and [`results/GAZEBO_BENCHMARK.md`](results/GAZEBO_BENCHMARK.md) (regenerated after the final models — see those files for numbers).
+Results: [`results/rl/RL_COMPARISON.md`](results/rl/RL_COMPARISON.md) and [`results/gazebo/GAZEBO_BENCHMARK.md`](results/gazebo/GAZEBO_BENCHMARK.md) (see [`results/INDEX.md`](results/INDEX.md) for all subsystem benchmarks).
 
 ## 🚑 Delivery Management
 
@@ -280,7 +279,7 @@ Higher priority numbers represent more urgent deliveries. A priority-5 emergency
 | --- | --- |
 | **Static** | Baseline navigation without moving people |
 | **Dynamic** | Detect and react to scripted moving people |
-| **Emergency** | Urgent ICU order mid-route: reroute around the blocked corridor, then resume the routine task |
+| **Emergency** | Dynamic people + urgent ICU order mid-route: preempt and reroute to ICU, then resume the routine task (`corridor_blocker:=true` optional) |
 | **Emergency reroute** | Control-panel demonstration of interruption while driving |
 
 Run a scenario from the terminal:
@@ -315,7 +314,20 @@ fitness = max(robot_finish_times)
 
 The first term measures when the last robot finishes. The second accounts for the total across the fleet. The last term makes an emergency that finishes late cost more, even if the last robot finishes at the same time. These times are estimates from the allocator. Gazebo run times are recorded separately in the metrics.
 
-See [`_evaluate_assignment`](src/robot_workshop/robot_workshop/swarm_core.py#L253) for the implementation.
+See [`_evaluate_assignment`](src/robot_workshop/robot_workshop/swarm_core.py#L257) for the implementation.
+
+### C++17 SLAM bonus (`bemo_slam_node`)
+
+Instead of relying only on `slam_toolbox`, we also wrote a standalone C++17 correlative scan-matching + log-odds Bresenham mapper (`src/bemo_control/cpp_slam/`) with a 1-to-1 Python reference (`py_slam.py`) so we could verify numerical parity and measure the real C++ vs Python gap.
+
+```bash
+python3 tools/benchmark_c_slam.py                  # offline C++17 vs Python parity benchmark
+python3 tools/record_cpp_slam.py --slam cpp        # live Gazebo + RViz tour with bemo_slam_node
+python3 tools/record_cpp_slam.py --slam og         # same tour with slam_toolbox for comparison
+```
+
+- **Offline parity ([`CPP_SLAM_BENCHMARK.md`](results/slam/CPP_SLAM_BENCHMARK.md)):** Standalone C++17 ran the 180-scan hospital tour in `190.0 ms` (`1.06 ms/scan`) vs `44.5 s` in pure Python (`234.4×` faster), with `100.00%` OccupancyGrid cell agreement and a `55.1%` position RMSE drop over raw odometry (`1.302 m` → `0.584 m`).
+- **Live Gazebo ([`CPP_SLAM_LIVE_METRICS.md`](results/slam/CPP_SLAM_LIVE_METRICS.md) vs [`OG_SLAM_LIVE_METRICS.md`](results/slam/OG_SLAM_LIVE_METRICS.md)):** On the same `auto_map_tour.py` run, `bemo_slam_node` held a flat `33.2 MB` RSS (`10.98%` median CPU) compared to `slam_toolbox` at `55.6 MB` mean / `66.1 MB` peak RSS (`11.98%` median CPU). We report median CPU here because WSL2 `/proc` jiffy counters logged a few single-tick clock-jump spikes in both runs; those numbers are from one tour per backend, not a multi-seed average.
 
 ### Offline checks
 
@@ -333,7 +345,7 @@ cd src/robot_workshop
 python3 -m pytest test -q --ignore=test/test_flake8.py --ignore=test/test_pep257.py --ignore=test/test_copyright.py
 ```
 
-The three ignored files are the ament linters, they need a full colcon setup. The rest (planner, task queue, scenarios, RL, hybrid switching, swarm, NL parser) run in a few seconds.
+The three ignored files are the ament linters, they need a full colcon setup. The rest (planner, task queue, scenarios, RL, hybrid switching, swarm) run in a few seconds.
 
 ### Logs
 
@@ -348,7 +360,7 @@ The three ignored files are the ament linters, they need a full colcon setup. Th
 - Human agents follow scripted routes and may walk into a stationary BEMO rather than yielding.
 - A planned collision-free route does not guarantee collision-free execution, especially near doorways.
 - Full Gazebo runs may differ because of localization, control timing, and physics, even when the search algorithm is deterministic.
-- The RL controllers (`controller:=ddqn|ppo`) are not collision-free on their own; the safety layer described in [Reinforcement Learning Controller](#-reinforcement-learning-controller) helps the robot stop, replan or recover. Both shipped models were trained at 0.35 m/s by `results/rl_experiments/retrain_035/train_all.py` (which uses `tools/train_24sector.py`); `train_shipped.py` reproduces just those two.
+- The RL controllers (`controller:=ddqn|ppo`) are not collision-free on their own; the safety layer described in [Reinforcement Learning Controller](#-reinforcement-learning-controller) helps the robot stop, replan or recover. Both shipped models were trained at 0.35 m/s by `results/rl/experiments/retrain_035/train_all.py` (which uses `tools/train_24sector.py`); `train_shipped.py` reproduces just those two.
 - A training episode is capped at 450 steps of 0.1 s, so at 0.35 m/s the policy can cover about 15.75 m at most. Legs longer than ~13 m (once you count turning) basically can't be finished in training, so the policies saw fewer long corridor runs than the hospital actually has.
 - Plain PPO still touches a person in the emergency scenario offline (2.9 s, min clearance −0.04 m). DDQN and both hybrids don't.
 

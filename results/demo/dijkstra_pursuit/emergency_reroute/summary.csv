@@ -1,2 +1,0 @@
-scenario,algorithm,tasks,completed,failed,denied,sim_s,distance_m,replans,wait_s,expanded,plan_ms,static_contact_s,person_front_s,person_rear_s,near_miss_s,min_clearance_m,restricted_zone_s,wall_s
-emergency_reroute,dijkstra,2,2,0,0,192.3,20.7,10,2.7,467631,4141.5,0.0,2.1,2.2,6.4,-0.22,0.0,52.4

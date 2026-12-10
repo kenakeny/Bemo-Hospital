@@ -31,7 +31,7 @@ from pathlib import Path
 os.environ.setdefault("FASTDDS_BUILTIN_TRANSPORTS", "UDPv4")
 
 ROOT = Path(__file__).resolve().parent.parent
-RESULTS_DIR = ROOT / "results"
+RESULTS_DIR = ROOT / "results" / "slam"
 CLK_TCK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
 
@@ -97,10 +97,12 @@ def _kill_group(proc: subprocess.Popen | None) -> None:
             pass
 
 
-def _write_report(samples: list[dict]) -> tuple[Path, Path]:
+def _write_report(samples: list[dict], slam_mode: str, proc_name: str) -> tuple[Path, Path]:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    csv_path = RESULTS_DIR / "cpp_slam_live_metrics.csv"
-    md_path = RESULTS_DIR / "CPP_SLAM_LIVE_METRICS.md"
+    prefix = "cpp_slam" if slam_mode == "cpp" else "og_slam"
+    title = "C++17 SLAM (`bemo_slam_node`)" if slam_mode == "cpp" else "OG SLAM (`slam_toolbox`)"
+    csv_path = RESULTS_DIR / f"{prefix}_live_metrics.csv"
+    md_path = RESULTS_DIR / f"{prefix.upper()}_LIVE_METRICS.md"
 
     cols = ["elapsed_s", "slam_cpu_pct", "slam_rss_mb", "sys_cpu_pct"]
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
@@ -114,27 +116,29 @@ def _write_report(samples: list[dict]) -> tuple[Path, Path]:
         syss = [s["sys_cpu_pct"] for s in samples]
         dur = samples[-1]["elapsed_s"]
         md = [
-            "# Live C++17 SLAM (`bemo_slam_node`) Runtime Performance Metrics",
+            f"# Live {title} Runtime Performance Metrics",
             "",
             f"Sampled at 1 Hz from `/proc` during live Gazebo Harmonic + RViz2 mapping (`{len(samples)}` samples over `{dur:.1f} s`).",
             "",
             "| Metric | Mean | Peak (Max) | Min |",
             "|---|---:|---:|---:|",
-            f"| `bemo_slam_node` CPU (%) | **{sum(cpus)/len(cpus):.2f}%** | {max(cpus):.2f}% | {min(cpus):.2f}% |",
-            f"| `bemo_slam_node` RAM (RSS, MB) | **{sum(rams)/len(rams):.1f} MB** | {max(rams):.1f} MB | {min(rams):.1f} MB |",
+            f"| `{proc_name}` CPU (%) | **{sum(cpus)/len(cpus):.2f}%** | {max(cpus):.2f}% | {min(cpus):.2f}% |",
+            f"| `{proc_name}` RAM (RSS, MB) | **{sum(rams)/len(rams):.1f} MB** | {max(rams):.1f} MB | {min(rams):.1f} MB |",
             f"| Total System CPU (%) | {sum(syss)/len(syss):.1f}% | {max(syss):.1f}% | {min(syss):.1f}% |",
             "",
             f"Raw time series: `results/{csv_path.name}` (map coverage/trajectory logs in `slam_results/`).",
         ]
     else:
-        md = ["# Live C++17 SLAM Runtime Performance Metrics", "", "No samples captured (bemo_slam_node never started)."]
+        md = [f"# Live {title} Runtime Performance Metrics", "", f"No samples captured ({proc_name} never started)."]
 
     md_path.write_text("\n".join(md) + "\n", encoding="utf-8")
     return csv_path, md_path
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Launch C++17 SLAM in Gazebo + RViz and log live CPU/RAM metrics.")
+    ap = argparse.ArgumentParser(description="Launch C++17 or OG SLAM Toolbox in Gazebo + RViz and log live CPU/RAM metrics.")
+    ap.add_argument("--slam", choices=["cpp", "og"], default="cpp",
+                    help="Which SLAM backend to record: cpp (bemo_slam_node) or og (slam_toolbox)")
     ap.add_argument("--scenario", choices=["static", "dynamic", "high_traffic"], default="static")
     ap.add_argument("--no-tour", action="store_true", help="Do not launch tools/auto_map_tour.py (drive manually)")
     ap.add_argument("--no-rviz", action="store_true", help="Disable RViz2")
@@ -145,8 +149,13 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="Print commands and exit without launching")
     args = ap.parse_args()
 
+    if args.slam == "cpp":
+        pkg, launch_file, proc_name = "bemo_control", "cpp_slam_mapping.launch.py", "bemo_slam_node"
+    else:
+        pkg, launch_file, proc_name = "robot_workshop", "hospital_mapping.launch.py", "slam_toolbox"
+
     launch_cmd = [
-        "ros2", "launch", "bemo_control", "cpp_slam_mapping.launch.py",
+        "ros2", "launch", pkg, launch_file,
         f"obstacle_scenario:={args.scenario}",
         f"headless:={'true' if args.headless else 'false'}",
         f"rviz:={'false' if (args.no_rviz or args.headless) else 'true'}",
@@ -155,14 +164,16 @@ def main() -> int:
 
     if args.dry_run:
         print("Launch:", " ".join(launch_cmd))
+        print("Monitor proc:", proc_name)
         if not args.no_tour:
             print(f"Tour (after {args.tour_delay:.0f}s):", " ".join(tour_cmd))
         return 0
 
+    out_md_name = "CPP_SLAM_LIVE_METRICS.md" if args.slam == "cpp" else "OG_SLAM_LIVE_METRICS.md"
     print("=" * 72)
-    print("  C++17 SLAM LIVE RECORDING & CPU/RAM MONITOR")
+    print(f"  LIVE SLAM RECORDING & CPU/RAM MONITOR ({args.slam.upper()}: {proc_name})")
     print("  Launch:", " ".join(launch_cmd))
-    print("  Press Ctrl+C anytime to stop and save results/CPP_SLAM_LIVE_METRICS.md")
+    print(f"  Press Ctrl+C anytime to stop and save results/{out_md_name}")
     print("=" * 72, flush=True)
 
     launch_proc = subprocess.Popen(launch_cmd, preexec_fn=os.setsid)
@@ -192,7 +203,7 @@ def main() -> int:
                 print(f"\n[t={elapsed:5.1f}s] reached --duration limit.", flush=True)
                 break
 
-            pid = _find_pid("bemo_slam_node")
+            pid = _find_pid(proc_name)
             cur_sys = _read_sys_cpu()
             dt = max(1e-3, now - prev_t)
             sys_pct = 0.0
@@ -222,7 +233,7 @@ def main() -> int:
                 }
                 samples.append(row)
                 print(
-                    f"[t={row['elapsed_s']:5.1f}s] bemo_slam_node (pid {pid}): "
+                    f"[t={row['elapsed_s']:5.1f}s] {proc_name} (pid {pid}): "
                     f"CPU {row['slam_cpu_pct']:5.2f}% | RAM {row['slam_rss_mb']:5.1f} MB | "
                     f"sys CPU {row['sys_cpu_pct']:4.1f}%",
                     flush=True,
@@ -234,7 +245,7 @@ def main() -> int:
         _kill_group(tour_proc)
         _kill_group(launch_proc)
 
-    csv_path, md_path = _write_report(samples)
+    csv_path, md_path = _write_report(samples, args.slam, proc_name)
     print("\n" + md_path.read_text(encoding="utf-8"))
     print(f"Saved: {csv_path} & {md_path}")
     return 0

@@ -1,2 +1,0 @@
-scenario,algorithm,tasks,completed,failed,denied,sim_s,distance_m,replans,wait_s,expanded,plan_ms,static_contact_s,person_front_s,person_rear_s,near_miss_s,min_clearance_m,restricted_zone_s,wall_s
-dynamic,astar,3,3,0,0,221.7,49.7,10,8.8,128953,950.1,0.9,1.7,0.2,11.4,0.0,0.0,56.7
