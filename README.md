@@ -8,7 +8,7 @@
 
 *A simulated hospital robot that maps its environment, navigates between departments, avoids obstacles, and prioritizes urgent deliveries.*
 
-[Features](#-features) · [Getting Started](#-getting-started) · [Control Panels](#-web-control-panels) · [Terminal Commands](#run-from-the-terminal) · [Scenarios](#-scenarios) · [Fitness Function](#pso-fitness-function) · [Evaluation](#-testing--evaluation)
+[Demos](#-demos) · [Features](#-features) · [Getting Started](#-getting-started) · [Control Panels](#-web-control-panels) · [Terminal Commands](#run-from-the-terminal) · [Scenarios](#-scenarios) · [Fitness Function](#pso-fitness-function) · [Evaluation](#-testing--evaluation)
 
 </div>
 
@@ -19,6 +19,14 @@
 We give BEMO a pickup, a destination and a priority. For example, it can collect medication at Pharmacy and take it to Ward. If an urgent ICU order comes in along the way, we can check which delivery it handles first and whether it resumes the interrupted one.
 
 The main comparison is how the robot drives the same route with **Pure Pursuit**, **PID**, **Double DQN** and **PPO** (plus a Lab 9 style **hybrid** of pursuit and RL as an extra option). In the fleet version, we also decide which of three robots should take each order.
+
+The [focused BEMO viva guide](docs/viva/FOCUSED_GUIDE.md) covers PPO, Double DQN, the safety shield, fleet coordination, cooperative A*, and C++17 SLAM. The [full study notes](docs/viva/README.md) include the demo commands and broader ROS and navigation concepts.
+
+## 🎬 Demos
+
+| 3× BEMO Fleet — Discrete PSO + PPO (Dynamic, 8× speed) | Single BEMO — 8-Connected A\* + PPO (Dynamic, 8× speed) |
+| :---: | :---: |
+| ![3-robot fleet running Discrete PSO and PPO in dynamic hospital](docs/media/fleet_pso_ppo_dynamic.gif) | ![Single BEMO running 8-connected A* and PPO in dynamic hospital](docs/media/ppo_dynamic.gif) |
 
 ## ✨ Features
 
@@ -116,6 +124,10 @@ Use the same sourced Ubuntu/WSL terminal from the build step. Pick the panel for
 3. Submit a delivery with **Send BEMO**, or use **Queue the scenario's demo deliveries** on the single-robot panel and **Queue 6-Task Concurrent Batch** on the fleet panel. Both panels start with an empty delivery queue.
 
 To compare planners on the same layout, use **Same layout** and keep the **Layout #** fixed on the single-robot panel.
+
+![Web control panel driving BEMO in Gazebo during an emergency reroute (6x speed)](docs/media/web_control_panel.gif)
+
+*Live Gazebo simulation controlled from the single-robot browser panel (`:8765`), 6× speed.*
 
 ## Run from the terminal
 
@@ -302,6 +314,10 @@ python3 tools/record_cpp_slam.py --slam og         # same tour with slam_toolbox
 ```
 
 - **Live Gazebo ([`CPP_SLAM_LIVE_METRICS.md`](results/slam/CPP_SLAM_LIVE_METRICS.md) vs [`OG_SLAM_LIVE_METRICS.md`](results/slam/OG_SLAM_LIVE_METRICS.md)):** On the same `auto_map_tour.py` run, `bemo_slam_node` held a flat `33.2 MB` RSS (`10.98%` median CPU) compared to `slam_toolbox` at `55.6 MB` mean / `66.1 MB` peak RSS (`11.98%` median CPU). We report median CPU here because WSL2 `/proc` jiffy counters logged a few single-tick clock-jump spikes in both runs; those numbers are from one tour per backend, not a multi-seed average.
+
+![Live C++17 SLAM mapping in Gazebo and RViz (20x speed)](docs/media/slam_live_mapping.gif)
+
+*Autonomous `auto_map_tour.py` run building the 5 cm occupancy grid live in Gazebo + RViz (20× speed).*
 
 ### Unit tests
 
