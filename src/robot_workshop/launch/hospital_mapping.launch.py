@@ -21,8 +21,13 @@ def generate_launch_description():
     )
     slam = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution(
-            [FindPackageShare("arc_nav"), "launch", "slam.launch.py"])),
-        launch_arguments={"use_sim_time": use_sim_time}.items(),
+            [FindPackageShare("slam_toolbox"), "launch",
+             "online_async_launch.py"])),
+        launch_arguments={
+            "use_sim_time": use_sim_time,
+            "slam_params_file": PathJoinSubstitution(
+                [FindPackageShare("bemo_control"), "config", "slam_toolbox.yaml"]),
+        }.items(),
     )
     metrics = Node(
         package="robot_workshop",
@@ -41,7 +46,7 @@ def generate_launch_description():
         output="screen",
         condition=IfCondition(LaunchConfiguration("rviz")),
         arguments=["-d", PathJoinSubstitution(
-            [FindPackageShare("arc_nav"), "rviz", "slam.rviz"])],
+            [FindPackageShare("bemo_control"), "rviz", "slam.rviz"])],
         parameters=[{"use_sim_time": use_sim_time}],
     )
     return LaunchDescription([

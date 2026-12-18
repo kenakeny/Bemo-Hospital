@@ -85,10 +85,9 @@ student_ws/
 ### Prerequisites
 
 - **Ubuntu 24.04** (WSL2 + WSLg also works for a Windows setup)
-- **ROS 2 Jazzy**
-- **Gazebo Harmonic** and ROS/Gazebo bridge packages
+- **ROS 2 Jazzy** with `ros_gz_sim`, `ros_gz_bridge`, `gz_ros2_control`, `diff_drive_controller`, `joint_state_broadcaster`, `slam_toolbox`, and Nav2 (`nav2_map_server`, `nav2_amcl`, `nav2_lifecycle_manager`)
+- **Gazebo Harmonic**
 - Python 3, `colcon`, project Python dependencies (including NumPy and SciPy)
-- The separate **ARC workspace**, including `arc_gazebo`, built at `~/arc_ws`
 
 ### Build
 
@@ -96,17 +95,16 @@ Run in an Ubuntu/WSL terminal. Change the project path if yours differs.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-source ~/arc_ws/install/setup.bash
 cd ~/student_ws
 
 colcon build --symlink-install
 source install/local_setup.bash
 ```
 
-Check that both workspaces are available:
+Check that the workspace packages are available:
 
 ```bash
-ros2 pkg prefix arc_gazebo
+ros2 pkg prefix bemo_control
 ros2 pkg prefix robot_workshop
 ```
 
@@ -348,11 +346,7 @@ The three ignored files are the ament linters, they need a full colcon setup. Th
 
 | Problem | What to check |
 | --- | --- |
-| `arc_gazebo` not found | Source `~/arc_ws/install/setup.bash` **before** the student workspace |
+| `bemo_control` or `robot_workshop` not found | Source `/opt/ros/jazzy/setup.bash` and `install/local_setup.bash` |
 | Gazebo opens, robot stays still | Map/AMCL status, delivery order, `/cmd_vel`, `/delivery_status` |
 | Manager exits after emergency | CSV metric field mismatch in `write_metrics()` |
 | `Velocity command timed out` | Check whether `delivery_manager` stopped or crashed |
-
-## 📝 Project Notes
-
-This repository is a **university robotics coursework project**. Pickup and drop-off are simulated. When BEMO reaches the pickup point, the delivery manager records the pickup and changes the target to the destination.

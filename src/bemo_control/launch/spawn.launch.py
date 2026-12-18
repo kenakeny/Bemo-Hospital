@@ -127,9 +127,9 @@ def generate_launch_description():
         ],
     )
 
-    # University tutorial's Twist -> TwistStamped relay
+    # Twist -> TwistStamped relay for diff_drive_controller
     cmd_vel_relay = Node(
-        package='arc_gazebo',
+        package='bemo_control',
         executable='cmd_vel_relay.py',
         output='screen',
         parameters=[{'use_sim_time': True}],

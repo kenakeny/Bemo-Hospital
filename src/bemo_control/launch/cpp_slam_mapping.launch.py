@@ -47,7 +47,7 @@ def generate_launch_description():
         output="screen",
         condition=IfCondition(LaunchConfiguration("rviz")),
         arguments=["-d", PathJoinSubstitution(
-            [FindPackageShare("arc_nav"), "rviz", "slam.rviz"])],
+            [FindPackageShare("bemo_control"), "rviz", "slam.rviz"])],
         parameters=[{"use_sim_time": use_sim_time}],
     )
     return LaunchDescription([

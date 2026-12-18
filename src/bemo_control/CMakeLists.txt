@@ -46,6 +46,9 @@ install(TARGETS bemo_slam
 install(TARGETS bemo_slam_cli bemo_slam_node
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
+install(PROGRAMS scripts/cmd_vel_relay.py
+  DESTINATION lib/${PROJECT_NAME}
+)
 install(DIRECTORY cpp_slam DESTINATION share/${PROJECT_NAME})
 install(DIRECTORY urdf config launch worlds maps rviz models DESTINATION share/${PROJECT_NAME})
 

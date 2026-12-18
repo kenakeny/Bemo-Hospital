@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """BEMO Multi-Robot Fleet Control Panel (A1-style sidebar UI for Gazebo + ROS 2).
 
-Run in WSL after sourcing ROS 2, ~/arc_ws, and student_ws:
+Run in WSL after sourcing ROS 2 and student_ws:
     source /opt/ros/jazzy/setup.bash
-    source ~/arc_ws/install/setup.bash
     source install/setup.bash
     python3 tools/multi_control_panel.py          # open http://localhost:8766
 """
@@ -160,7 +159,7 @@ class MultiRosBackend:
 
         if not mock:
             if not shutil.which("ros2"):
-                self.error = "ros2 not found — source /opt/ros/jazzy/setup.bash, ~/arc_ws/install/setup.bash, and install/setup.bash"
+                self.error = "ros2 not found — source /opt/ros/jazzy/setup.bash and install/setup.bash"
                 self.node = None
                 self.task_pub = None
                 self.speed_pub = None
