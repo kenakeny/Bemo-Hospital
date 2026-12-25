@@ -45,6 +45,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, os.path.join(ROOT, "src", "robot_workshop"))         # works before AND after colcon build
 from robot_workshop.hospital_nav_core import PLACES                     # noqa: E402
+from robot_workshop.llm_dispatcher import parse_order                   # noqa: E402
 from robot_workshop.restricted_zones import (RESTRICTED_ZONES, has_access,   # noqa: E402
                                              zone_for_place)
 from robot_workshop.scenarios import SCENARIO_TASKS                     # noqa: E402
@@ -235,6 +236,59 @@ class Panel:
                 "restricted": {z.name: z.required_authorization for z in RESTRICTED_ZONES}}
 
     def handle(self, action, body):
+        if action == "nl_order":
+            text = str(body.get("text", "") or "").strip()
+            if not text:
+                return {"ok": False, "tasks": [], "backend": "none", "note": "", "error": "enter a natural-language order"}
+            dispatch = bool(body.get("dispatch", False))
+            backend = str(body.get("backend", "auto") or "auto").strip().lower()
+            preview_n = self.backend.counter if self.backend else 0
+
+            def id_fn():
+                nonlocal preview_n
+                preview_n += 1
+                return "NL%d" % preview_n
+
+            parsed = parse_order(text, next_id_fn=id_fn, backend=backend)
+            if not parsed.get("ok"):
+                return {
+                    "ok": False,
+                    "dispatched": False,
+                    "tasks": parsed.get("tasks") or [],
+                    "backend": parsed.get("backend", "offline"),
+                    "note": parsed.get("note", ""),
+                    "error": parsed.get("error") or "could not parse order",
+                }
+            tasks = parsed.get("tasks") or []
+            if not dispatch:
+                return {
+                    "ok": True,
+                    "dispatched": False,
+                    "tasks": tasks,
+                    "backend": parsed.get("backend", "offline"),
+                    "note": parsed.get("note", ""),
+                    "error": None,
+                }
+            if self.backend is None:
+                return {
+                    "ok": False,
+                    "dispatched": False,
+                    "sent": 0,
+                    "tasks": tasks,
+                    "backend": parsed.get("backend", "offline"),
+                    "note": parsed.get("note", ""),
+                    "error": self.error,
+                }
+            sent = sum(bool(self.backend.submit(dict(t, id="NL"))) for t in tasks)
+            return {
+                "ok": sent > 0,
+                "dispatched": sent > 0,
+                "sent": sent,
+                "tasks": tasks,
+                "backend": parsed.get("backend", "offline"),
+                "note": parsed.get("note", ""),
+                "error": None if sent else "start a scenario first",
+            }
         if self.backend is None:
             return {"ok": False, "error": self.error}
         if action == "start":

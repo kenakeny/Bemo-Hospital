@@ -25,6 +25,7 @@ ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, os.path.join(ROOT, "src", "robot_workshop"))
 
 from robot_workshop.hospital_nav_core import PLACES  # noqa: E402
+from robot_workshop.llm_dispatcher import parse_order  # noqa: E402
 from robot_workshop.restricted_zones import RESTRICTED_ZONES, has_access, zone_for_place  # noqa: E402
 from robot_workshop.swarm_core import ALLOCATORS, DEFAULT_ROBOT_IDS  # noqa: E402
 
@@ -410,6 +411,62 @@ class MultiRosBackend:
             return {"ok": False, "error": str(exc)}
         return self.send_tasks(tasks)
 
+    def submit_nl_order(self, body: dict) -> dict:
+        text = str(body.get("text", "") or "").strip()
+        if not text:
+            return {"ok": False, "tasks": [], "backend": "none", "note": "", "error": "enter a natural-language order"}
+        dispatch = bool(body.get("dispatch", False))
+        backend = str(body.get("backend", "auto") or "auto").strip().lower()
+        if dispatch:
+            id_fn = lambda: f"NL{self._next_id()}"
+        else:
+            preview_n = self.counter
+
+            def id_fn() -> str:
+                nonlocal preview_n
+                preview_n += 1
+                return f"NL{preview_n}"
+
+        parsed = parse_order(text, next_id_fn=id_fn, backend=backend)
+        if not parsed.get("ok"):
+            return {
+                "ok": False,
+                "dispatched": False,
+                "tasks": parsed.get("tasks") or [],
+                "backend": parsed.get("backend", "offline"),
+                "note": parsed.get("note", ""),
+                "error": parsed.get("error") or "could not parse order",
+            }
+        tasks = parsed.get("tasks") or []
+        if not dispatch:
+            return {
+                "ok": True,
+                "dispatched": False,
+                "tasks": tasks,
+                "backend": parsed.get("backend", "offline"),
+                "note": parsed.get("note", ""),
+                "error": None,
+            }
+        if not tasks:
+            return {
+                "ok": False,
+                "dispatched": False,
+                "tasks": [],
+                "backend": parsed.get("backend", "offline"),
+                "note": parsed.get("note", ""),
+                "error": "no tasks parsed from order",
+            }
+        res = self.send_tasks(tasks)
+        return {
+            "ok": bool(res.get("ok")),
+            "dispatched": bool(res.get("ok")),
+            "sent": res.get("sent", 0),
+            "tasks": tasks,
+            "backend": parsed.get("backend", "offline"),
+            "note": parsed.get("note", ""),
+            "error": res.get("error"),
+        }
+
     def snapshot(self) -> dict:
         now = time.time()
         with self.lock:
@@ -525,6 +582,15 @@ a{color:var(--accent)}
 #box h3{margin:0 0 6px;color:var(--emerg);font-size:17px} #box p{margin:0 0 14px;color:var(--ink)}
 #box .row{margin:0;justify-content:flex-end}
 .danger{background:var(--emerg);color:#fff;border-color:var(--emerg);font-weight:700}
+.nl-out{margin:6px 0 0;padding:8px 10px;border-radius:8px;background:var(--soft);border:1px solid var(--line);font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:200px;overflow:auto}
+.mic-btn{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border-radius:9px}
+.mic-btn.listening{background:var(--emerg);color:#fff;border-color:var(--emerg);animation:micPulse 1.1s ease-in-out infinite}
+.mic-btn.listening:hover{border-color:var(--emerg);filter:brightness(1.08)}
+@keyframes micPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}50%{box-shadow:0 0 0 7px rgba(239,68,68,0)}}
+.voice-hint{font-size:12px;color:var(--mute);margin:-2px 0 4px;display:flex;align-items:center;gap:6px}
+.voice-hint.listening{color:var(--emerg);font-weight:600}
+.voice-hint.listening::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--emerg);animation:pulse 1s infinite;flex:0 0 auto}
+.voice-hint.err{color:var(--warn)}
 </style>
 </head>
 <body>
@@ -556,6 +622,22 @@ a{color:var(--accent)}
       <div class="row"><button class="wide" id="batch">Queue 6-Task Concurrent Batch</button></div>
       <div class="row"><button class="wide" id="unauth">Test Unauthorized OT (Auth L1)</button></div>
     </details>
+  </section>
+
+  <section class="card" id="nlCard">
+    <h2>Voice &amp; Natural-Language Order <span id="nlBadge" class="tag" style="display:none;text-transform:none;letter-spacing:0"></span></h2>
+    <div class="cap">Speak or type one or more deliveries in plain English. Preview first, then click Send.</div>
+    <div class="row" style="margin-top:4px">
+      <input type="text" id="nlText" placeholder="e.g. Urgent blood pack from Pharmacy to ICU">
+      <button type="button" id="nlMic" class="mic-btn" title="Voice input — click to speak" aria-label="Voice input" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
+    </div>
+    <div id="nlVoiceHint" class="voice-hint" style="display:none"></div>
+    <div class="row">
+      <button id="nlParse" style="flex:1">Parse</button>
+      <button class="primary" id="nlSend" style="flex:1">Send</button>
+    </div>
+    <div id="nlNote" class="cap" style="display:none;margin-top:2px"></div>
+    <pre id="nlOut" class="nl-out" style="display:none"></pre>
   </section>
 
   <section class="card locked" id="emCard">
@@ -645,6 +727,8 @@ function render(s){
   $('#pill').className = st;
   $('#pillTxt').textContent = st === 'starting' ? 'starting 3 BEMOs (~25 s)' : st;
   for (const id of ['#orderCard','#emCard','#spCard']) $(id).classList.toggle('locked', !running);
+  $('#nlSend').disabled = !running;
+  $('#nlSend').title = running ? '' : 'Launch Gazebo first';
   $('#orderHint').textContent = running ? '' : (st === 'starting' ? 'unlocks when fleet is ready' : 'launch Gazebo first');
   $('#start').textContent = (st === 'stopped' || st === 'launch ended') ? 'Launch Gazebo Fleet' : 'Restart Gazebo Fleet';
   if (s.error){ $('#err').style.display = 'block'; $('#err').textContent = s.error; }
@@ -734,6 +818,157 @@ $('#send').onclick = async () => {
 };
 $('#batch').onclick = async () => { const r = await api('preset', {preset:'routine_batch'}); reply(r, 'Queued ' + (r.sent || 0) + ' concurrent tasks'); };
 $('#unauth').onclick = async () => { const r = await api('preset', {preset:'unauthorized_ot'}); reply(r, 'Sent unauthorized OT test — check event log'); };
+
+function showNlResult(r){
+  if (r.backend && r.backend !== 'none'){
+    $('#nlBadge').textContent = r.backend;
+    $('#nlBadge').style.display = '';
+  } else {
+    $('#nlBadge').style.display = 'none';
+  }
+  const noteParts = [];
+  if (r.note) noteParts.push(r.note);
+  if (r.tasks && r.tasks.length){
+    const summary = r.tasks.map(t => `${t.id}: ${(t.pickup ? nice(t.pickup) + ' → ' : '')}${nice(t.destination)} [P${t.priority}, A${t.authorization}] (${t.payload})`).join(' · ');
+    noteParts.push(summary);
+    $('#nlOut').textContent = JSON.stringify(r.tasks, null, 2);
+    $('#nlOut').style.display = '';
+  } else {
+    $('#nlOut').style.display = 'none';
+  }
+  if (r.error) noteParts.push('Error: ' + r.error);
+  $('#nlNote').textContent = noteParts.join(' — ');
+  $('#nlNote').style.display = noteParts.length ? '' : 'none';
+}
+let nlListening = false, nlRec = null;
+function setVoiceHint(msg, cls){
+  const el = $('#nlVoiceHint');
+  el.textContent = msg || '';
+  el.className = 'voice-hint' + (cls ? ' ' + cls : '');
+  el.style.display = msg ? '' : 'none';
+}
+function stopVoice(){
+  if (nlListening && nlRec){ try { nlRec.stop(); } catch(_){} }
+}
+async function runNl(dispatch){
+  stopVoice();
+  const text = ($('#nlText').value || '').trim();
+  if (!text){ toast('Enter a natural-language order first', true); $('#nlText').focus(); return; }
+  $('#nlParse').disabled = true;
+  $('#nlSend').disabled = true;
+  try {
+    const r = await api('nl_order', {text, dispatch, backend: 'auto'});
+    showNlResult(r);
+    if (dispatch){
+      reply(r, `Sent ${r.sent || 0} task(s) via ${r.backend || 'offline'}`);
+    } else {
+      reply(r, `Parsed ${(r.tasks || []).length} task(s) via ${r.backend || 'offline'}`);
+    }
+  } catch (e){
+    toast('Request failed', true);
+  } finally {
+    $('#nlParse').disabled = false;
+    $('#nlSend').disabled = !running;
+  }
+}
+$('#nlParse').onclick = () => runNl(false);
+$('#nlSend').onclick = () => runNl(true);
+$('#nlText').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); runNl(false); } });
+
+(function initVoice(){
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = $('#nlMic');
+  if (!SpeechRec){
+    btn.disabled = true;
+    btn.title = 'Voice input unavailable — browser does not support Web Speech API (try Chrome or Edge)';
+    setVoiceHint('Voice input unavailable in this browser (Web Speech API required). Typing still works.', '');
+    return;
+  }
+  const rec = new SpeechRec();
+  rec.lang = 'en-US';
+  rec.interimResults = true;
+  rec.continuous = false;
+  rec.maxAlternatives = 1;
+  nlRec = rec;
+  let finalTranscript = '', autoParsed = false;
+
+  rec.onstart = () => {
+    nlListening = true;
+    btn.classList.add('listening');
+    btn.setAttribute('aria-pressed', 'true');
+    btn.title = 'Listening… click to stop';
+    setVoiceHint('Listening… speak your delivery order (click mic to stop)', 'listening');
+  };
+  rec.onresult = e => {
+    let fin = '', interim = '';
+    for (let i = 0; i < e.results.length; i++){
+      const res = e.results[i];
+      const txt = (res[0] && res[0].transcript) ? res[0].transcript : '';
+      if (res.isFinal) fin += txt;
+      else interim += txt;
+    }
+    finalTranscript = fin.trim();
+    const combined = (finalTranscript + (interim ? (finalTranscript ? ' ' : '') + interim.trim() : '')).trim();
+    if (combined) $('#nlText').value = combined;
+    if (finalTranscript && !autoParsed){
+      autoParsed = true;
+      setVoiceHint('Heard order — preview parsed below. Review before clicking Send.', '');
+      runNl(false);
+    }
+  };
+  rec.onerror = e => {
+    nlListening = false;
+    btn.classList.remove('listening');
+    btn.setAttribute('aria-pressed', 'false');
+    const code = e && e.error;
+    if (code === 'not-allowed' || code === 'service-not-allowed'){
+      btn.title = 'Microphone permission denied — allow mic access in browser settings';
+      setVoiceHint('Microphone permission denied. Allow mic access in browser settings or type your order.', 'err');
+      toast('Microphone permission denied', true);
+    } else if (code === 'no-speech'){
+      btn.title = 'Voice input — click to speak';
+      setVoiceHint('No speech detected. Click the mic and try again.', 'err');
+    } else if (code === 'audio-capture'){
+      btn.title = 'Voice input — click to speak';
+      setVoiceHint('No microphone found. Check your audio input or type your order.', 'err');
+    } else if (code === 'network'){
+      btn.title = 'Voice input — click to speak';
+      setVoiceHint('Speech recognition service unavailable (network error).', 'err');
+    } else if (code !== 'aborted'){
+      btn.title = 'Voice input — click to speak';
+      setVoiceHint('Voice input error: ' + (code || 'unknown'), 'err');
+    } else {
+      btn.title = 'Voice input — click to speak';
+      setVoiceHint('', '');
+    }
+  };
+  rec.onend = () => {
+    nlListening = false;
+    btn.classList.remove('listening');
+    btn.setAttribute('aria-pressed', 'false');
+    if (btn.title === 'Listening… click to stop') btn.title = 'Voice input — click to speak';
+    if (!autoParsed && finalTranscript){
+      autoParsed = true;
+      setVoiceHint('Heard order — preview parsed below. Review before clicking Send.', '');
+      runNl(false);
+    } else if ($('#nlVoiceHint').classList.contains('listening')){
+      setVoiceHint('', '');
+    }
+  };
+  btn.onclick = () => {
+    if (nlListening){
+      try { rec.stop(); } catch(_){}
+      return;
+    }
+    finalTranscript = '';
+    autoParsed = false;
+    try {
+      rec.start();
+    } catch(err){
+      setVoiceHint('Could not start voice input: ' + (err && err.message ? err.message : 'unavailable'), 'err');
+    }
+  };
+})();
 
 $('#v').oninput = e => setSpeed(e.target.value);
 $('#vUp').onclick = () => setSpeed(+$('#v').value + 0.05);
@@ -832,6 +1067,8 @@ def make_handler(backend: MultiRosBackend):
                     out = backend.submit_emergency(body)
                 elif action == "preset":
                     out = backend.submit_preset(str(body.get("preset", "")))
+                elif action == "nl_order":
+                    out = backend.submit_nl_order(body)
                 else:
                     self._send(404, {"error": "not found"})
                     return
