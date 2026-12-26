@@ -1,0 +1,123 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="runtime" name="Single robot • ROS 2 data flow">
+    <mxGraphModel pageWidth="1020" pageHeight="460" grid="1" page="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="2" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#E3EFFD;strokeColor=#4074A2;strokeWidth=2;" value="Panel or CLI&#10;/delivery_tasks">
+          <mxGeometry x="30" y="25" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="3" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#E3EFFD;strokeColor=#4074A2;strokeWidth=2;" value="Delivery manager&#10;Validate and queue">
+          <mxGeometry x="370" y="25" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="4" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#E3EFFD;strokeColor=#4074A2;strokeWidth=2;" value="Controller selection&#10;Launch parameters">
+          <mxGeometry x="710" y="25" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="5" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#DAF4ED;strokeColor=#14806F;strokeWidth=2;" value="Saved occupancy grid&#10;Map server">
+          <mxGeometry x="30" y="180" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="6" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#DAF4ED;strokeColor=#14806F;strokeWidth=2;" value="Navigation&#10;A* or Dijkstra">
+          <mxGeometry x="370" y="180" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="7" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#DAF4ED;strokeColor=#14806F;strokeWidth=2;" value="Tracking and recovery&#10;Publish /cmd_vel">
+          <mxGeometry x="710" y="180" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="8" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#FFF0D6;strokeColor=#B26810;strokeWidth=2;" value="AMCL&#10;Pose from map and scans">
+          <mxGeometry x="30" y="335" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="9" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#FFF0D6;strokeColor=#B26810;strokeWidth=2;" value="Robot pose&#10;TF lookup">
+          <mxGeometry x="370" y="335" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="10" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#FFF0D6;strokeColor=#B26810;strokeWidth=2;" value="Live LiDAR scans&#10;Front and rear">
+          <mxGeometry x="710" y="335" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="e0" parent="1" edge="1" source="2" target="3" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" parent="1" edge="1" source="3" target="6" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" parent="1" edge="1" source="4" target="7" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" parent="1" edge="1" source="5" target="6" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" parent="1" edge="1" source="5" target="8" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" parent="1" edge="1" source="8" target="9" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" parent="1" edge="1" source="9" target="6" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" parent="1" edge="1" source="6" target="7" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" parent="1" edge="1" source="10" target="7" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="fleet" name="Fleet • assignment and motion">
+    <mxGraphModel pageWidth="1020" pageHeight="460" grid="1" page="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="2" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#E3EFFD;strokeColor=#4074A2;strokeWidth=2;" value="/delivery_tasks&#10;Single order or batch">
+          <mxGeometry x="30" y="25" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="3" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#E3EFFD;strokeColor=#4074A2;strokeWidth=2;" value="SwarmFleet&#10;Validate tasks">
+          <mxGeometry x="370" y="25" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="4" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#E3EFFD;strokeColor=#4074A2;strokeWidth=2;" value="Allocate work&#10;PSO or priority + distance">
+          <mxGeometry x="710" y="25" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="5" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#DAF4ED;strokeColor=#14806F;strokeWidth=2;" value="Shared path costs&#10;Higher-priority routes">
+          <mxGeometry x="30" y="180" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="6" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#DAF4ED;strokeColor=#14806F;strokeWidth=2;" value="Plan each route&#10;Map and robot pose">
+          <mxGeometry x="370" y="180" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="7" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#DAF4ED;strokeColor=#14806F;strokeWidth=2;" value="Robot queues&#10;Dispatch when idle">
+          <mxGeometry x="710" y="180" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="8" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#FFF0D6;strokeColor=#B26810;strokeWidth=2;" value="Peer state&#10;Positions and reservations">
+          <mxGeometry x="30" y="335" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="9" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#FFF0D6;strokeColor=#B26810;strokeWidth=2;" value="Coordinate motion&#10;Yield or adjust velocity">
+          <mxGeometry x="370" y="335" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="10" parent="1" vertex="1" style="rounded=1;arcSize=14;whiteSpace=wrap;html=0;fontFamily=Arial;fontSize=17;fontColor=#142F46;fillColor=#FFF0D6;strokeColor=#B26810;strokeWidth=2;" value="Drive commands&#10;One topic per robot">
+          <mxGeometry x="710" y="335" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="e0" parent="1" edge="1" source="2" target="3" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" parent="1" edge="1" source="3" target="4" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" parent="1" edge="1" source="4" target="7" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" parent="1" edge="1" source="7" target="6" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" parent="1" edge="1" source="5" target="6" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" parent="1" edge="1" source="6" target="9" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" parent="1" edge="1" source="8" target="9" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" parent="1" edge="1" source="9" target="10" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#38536C;strokeWidth=2;endArrow=block;endFill=1;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
