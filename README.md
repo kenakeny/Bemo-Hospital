@@ -1,20 +1,30 @@
-# BEMO
+# 🤖 BEMO
 
-BEMO simulates hospital deliveries with one robot or a fleet of three in ROS 2 Jazzy and Gazebo Harmonic. Use the browser panel or ROS 2 CLI to send a delivery, then follow the robot through a 24 × 14 m hospital with narrow doorways, restricted rooms, and moving staff.
+**Autonomous Hospital Delivery Robot (and Its Slightly Chaotic Three-Robot Fleet)**
 
-[Demos](#demos) · [Features](#features) · [Setup](#getting-started) · [Control panels](#web-control-panels) · [Terminal commands](#run-from-the-terminal) · [Scenarios](#scenarios) · [Evaluation](#testing-and-evaluation) · [Troubleshooting](#troubleshooting)
+ROS 2 Jazzy · Gazebo Harmonic · Python · C++17 SLAM · A\* · Dijkstra · DDQN · PPO · Discrete PSO
 
-For a first run, [build the workspace](#build) and start the [single-robot panel](#web-control-panels). Send medication from **Pharmacy** to **Ward** at priority 2. To see preemption, submit a priority-5 delivery to **ICU** with level-2 authorization while the first task is active. After the emergency, BEMO resumes the interrupted delivery.
+BEMO has one job. Get the medication from **Pharmacy** to **Ward**.
 
-Use the same layout to compare A\* and Dijkstra with Pure Pursuit, PID, Double DQN, PPO, or a hybrid controller. In fleet mode, compare discrete particle swarm optimization (PSO) with priority-and-distance allocation. Robots reserve shared doorways and account for higher-priority routes when planning.
+Then the ICU calls. Someone walks into the robot. And now there are three BEMOs trying to get through the same door.
 
-## Demos
+Welcome to our 24 × 14 m simulated hospital.
 
-| 3× BEMO Fleet — Discrete PSO + PPO (Dynamic, 8× speed) | Single BEMO — 8-Connected A\* + PPO (Dynamic, 8× speed) |
+[Demos](#-demos) · [Features](#-features) · [Diagrams](#-architecture) · [Setup](#-getting-started) · [Control panels](#-web-control-panels) · [Terminal commands](#-run-from-the-terminal) · [Scenarios](#-scenarios) · [Evaluation](#-testing-and-evaluation) · [Troubleshooting](#-troubleshooting)
+
+## 🎬 Demos
+
+| 3× BEMO Fleet with Discrete PSO + PPO (Dynamic, 8× speed) | Single BEMO with 8-Connected A\* + PPO (Dynamic, 8× speed) |
 | :---: | :---: |
 | ![3-robot fleet running Discrete PSO and PPO in dynamic hospital](docs/media/fleet_pso_ppo_dynamic.gif) | ![Single BEMO running 8-connected A* and PPO in dynamic hospital](docs/media/ppo_dynamic.gif) |
 
-## Features
+### Give BEMO a shift
+
+[Build the workspace](#build), open the [single-robot panel](#-web-control-panels), and send BEMO on that Pharmacy-to-Ward run at priority 2. Halfway there, give it a priority-5 delivery to **ICU** with level-2 authorization. BEMO handles the emergency, then picks up the interrupted job. Leave off the clearance and you'll discover just how little the ICU cares about your priority number.
+
+Once you've tried that, keep the hospital layout fixed and swap A\* for Dijkstra, or see how Pure Pursuit, PID, Double DQN, PPO, and the hybrid controllers handle the same doorway. Add two more robots and you get a second question to play with. Who should take the next job? Compare discrete particle swarm optimization (PSO) with the priority-and-distance baseline to see how each splits the workload.
+
+## ✨ Features
 
 | Component | Implementation |
 |---|---|
@@ -31,7 +41,7 @@ Use the same layout to compare A\* and Dijkstra with Pure Pursuit, PID, Double D
 | **Voice & NL orders** | Speak into your browser mic (Web Speech API) or type plain English on `:8765` / `:8766` → auto-parsed task preview → one-click dispatch (Gemini, local Ollama, or offline regex parser) |
 | **Evaluation** | Live Gazebo Harmonic scenarios, event history, and CSV metrics |
 
-## Architecture
+## 🧱 Architecture
 
 ### Single-robot data flow
 
@@ -40,6 +50,8 @@ Use the same layout to compare A\* and Dijkstra with Pure Pursuit, PID, Double D
 The [delivery manager](src/robot_workshop/robot_workshop/delivery_manager.py) receives orders on `/delivery_tasks`. It looks up the robot pose in the map frame and passes the current goal and sensor readings to the [navigator](src/robot_workshop/robot_workshop/hospital_nav_core.py). If an order is accepted but the robot stays still, check the map and pose first, then inspect the scans and `/cmd_vel`.
 
 ### Fleet coordination
+
+**Three robots, one doorway. Who blinks first?**
 
 ![Task allocation, per-robot planning and motion coordination for the fleet](docs/diagrams/png/fleet.png)
 
@@ -78,7 +90,7 @@ student_ws/
 └── results/                   # Live Gazebo, SLAM, RL & swarm benchmarks (see results/INDEX.md)
 ```
 
-## Getting Started
+## 🚀 Getting Started
 
 ### Prerequisites
 
@@ -107,7 +119,9 @@ ros2 pkg prefix robot_workshop
 ros2 pkg prefix hospital_obstacles
 ```
 
-## Web Control Panels
+## 💻 Web Control Panels
+
+Pick your shift. One BEMO if you want to watch it think, three if you want to find out why we implemented doorway reservations.
 
 From the workspace root in the terminal you used for the build, start one panel and open its URL.
 
@@ -124,7 +138,7 @@ To compare planners on the same furniture and staff layout, enable **Same layout
 
 ### Voice & Natural-Language Orders
 
-Both panels accept typed and spoken orders. Try *“Urgent medication from Pharmacy to ICU, level 2.”*
+Both panels take orders in plain English. Yes, you can talk to the robot. Try *“Urgent medication from Pharmacy to ICU, level 2.”*
 
 1. Type the order and click **Parse**, or click the microphone and speak. Dictation opens a preview when you finish speaking.
 2. Review the pickup, destination, priority, and authorization for each task. If you edit the text, click **Parse** again to review the changes.
@@ -138,7 +152,7 @@ Three parser backends are supported, selected automatically in priority order:
 | --- | --- |
 | **Gemini** | `GEMINI_API_KEY` is set (set `GEMINI_MODEL` to pick the model) |
 | **Ollama** | A local Ollama server responds at `OLLAMA_URL` (`OLLAMA_MODEL` to pick the model) |
-| **Offline regex parser** | Always available—no API key, no local LLM, no network required |
+| **Offline regex parser** | Works offline without an API key or a local LLM |
 
 **Simulation access rules** apply to every order. The dispatcher checks room names and required clearance. The caller supplies the authorization level through the order text (for example, “level 3”) or the CLI (`--authorization 3`). This simulates clearance without verifying identity.
 
@@ -146,7 +160,7 @@ Three parser backends are supported, selected automatically in priority order:
 
 *Live Gazebo simulation controlled from the single-robot browser panel (`:8765`), 6× speed.*
 
-## Run from the terminal
+## ⌨ Run from the terminal
 
 Run one launch command at a time from the [sourced workspace](#build). Each launch starts Gazebo.
 
@@ -170,7 +184,7 @@ ros2 launch robot_workshop multi_delivery.launch.py \
   scenario:=dynamic algorithm:=astar8 controller:=ppo allocator:=pso
 ```
 
-The fleet spawns idle and waits for orders. Pass `allocator:=priority_distance` to run the priority-and-distance baseline instead of Discrete PSO.
+All three BEMOs start out doing absolutely nothing. That's your cue to [send an order](#send-an-order). Pass `allocator:=priority_distance` to run the priority-and-distance baseline instead of Discrete PSO.
 
 ### Send an order
 
@@ -198,7 +212,7 @@ Just want to inspect the hospital world and make sure BEMO spawns cleanly withou
 ros2 launch bemo_control spawn.launch.py obstacle_scenario:=static
 ```
 
-## Navigation
+## 🧭 Navigation
 
 BEMO maps the hospital with **SLAM Toolbox** (or our C++17 SLAM node below) and navigates saved maps using **AMCL**. Before any path is planned, occupied cells are inflated for robot clearance and restricted departments are hard-blocked unless the order carries the right badge.
 
@@ -220,7 +234,7 @@ ros2 launch robot_workshop hospital_mapping.launch.py \
   obstacle_scenario:=static metrics_dir:=$PWD/slam_results
 ```
 
-## Reinforcement Learning Controller
+## 🧠 Reinforcement Learning Controller
 
 You can hand the steering wheel to a trained **Double DQN** (`controller:=ddqn`) or **PPO** (`controller:=ppo`) policy. The global planner hands BEMO a path; the RL policy reads live LiDAR plus a lookahead target on that path and decides how fast to go and how hard to turn.
 
@@ -253,7 +267,7 @@ The validation dots in the plot use the training LiDAR noise; the success / coll
 
 **Training-to-Gazebo alignment:** the training env and live `delivery_manager` / `fleet_node` share the same RL lookahead (`RL_LOOKAHEAD = 0.60 m`), 10 Hz policy rate (the 20 Hz `Navigator` holds each RL action for 2 ticks), cruise speed (`RL_MAX_SPEED = 0.35 m/s`), and slew-rate limiter (`motion.slew`: 0.7 m/s² accel, 2.0 m/s² braking, 3.5 rad/s² turn).
 
-**Safety layer (around the policy, not inside it):** The learned policies can still collide with obstacles. On 30 held-out validation episodes in the training env, shipped DDQN reaches the goal 77–80% of the time (13–17% collisions) and shipped PPO hits 80% / 13%. In Gazebo, a deterministic safety shield wraps every RL command: `Navigator.step` halts forward motion below `stop_distance` and eases down below `slow_distance`, `wall_guard` blocks forward arcs that would clip a mapped wall, rear LiDAR gates reverse (`> 0.50 m`), and if path progress stalls for `4 s`, Pure Pursuit takes over for `3 s` to unstick it. Setting `BEMO_RL_SHIELD=0` disables the wall guard and stall fallback for ablations. Live Gazebo outcomes, sim times, and distances are in [`results/gazebo/GAZEBO_BENCHMARK.md`](results/gazebo/GAZEBO_BENCHMARK.md).
+**Safety layer (around the policy, not inside it):** The learned policies can still collide with obstacles. On 30 held-out validation episodes in the training env, shipped DDQN reaches the goal 77% to 80% of the time (13% to 17% collisions) and shipped PPO hits 80% / 13%. In Gazebo, a deterministic safety shield wraps every RL command: `Navigator.step` halts forward motion below `stop_distance` and eases down below `slow_distance`, `wall_guard` blocks forward arcs that would clip a mapped wall, rear LiDAR gates reverse (`> 0.50 m`), and if path progress stalls for `4 s`, Pure Pursuit takes over for `3 s` to unstick it. Setting `BEMO_RL_SHIELD=0` disables the wall guard and stall fallback for ablations. Live Gazebo outcomes, sim times, and distances are in [`results/gazebo/GAZEBO_BENCHMARK.md`](results/gazebo/GAZEBO_BENCHMARK.md).
 
 **Hybrid option (`hybrid_ddqn` / `hybrid_ppo`)**: Pure Pursuit handles the open corridors, and the RL policy steps in for 3 s when BEMO has moved less than 0.12 m in 2 s *and* something is under 0.55 m in front (capped at 12 takeovers per route).
 
@@ -264,9 +278,9 @@ ros2 launch robot_workshop delivery_scenario.launch.py scenario:=dynamic algorit
 
 Live Gazebo results: [`results/gazebo/GAZEBO_BENCHMARK.md`](results/gazebo/GAZEBO_BENCHMARK.md) and [`results/gazebo/video_comparison/VIDEO_COMPARISON.md`](results/gazebo/video_comparison/VIDEO_COMPARISON.md) (see [`results/INDEX.md`](results/INDEX.md) for all subsystem benchmarks).
 
-## Delivery Management
+## 🚑 Delivery Management
 
-Tasks travel as JSON over `/delivery_tasks`:
+Here’s what “take the medication to Ward” looks like on `/delivery_tasks` when you include the pickup and clearance.
 
 ```json
 {
@@ -281,11 +295,11 @@ Tasks travel as JSON over `/delivery_tasks`:
 
 Higher priority numbers mean more urgency. A priority-5 emergency preempts an active routine delivery on the fly, and the interrupted job goes right back in the queue to resume once the emergency is done. Access control is strict: **ICU requires authorization level 2** and **Operating Theatre requires level 3**. Even a priority-5 siren won't override a missing clearance badge.
 
-## Scenarios
+## 🧪 Scenarios
 
 | Scenario | Purpose |
 | --- | --- |
-| **Static** | Clean baseline navigation—no moving people |
+| **Static** | Baseline navigation without moving people |
 | **Dynamic** | Live detection and avoidance around scripted walking staff |
 | **Emergency** | Dynamic traffic + mid-route urgent ICU order: preempt, reroute to ICU, then resume the routine job (`corridor_blocker:=true` optional) |
 | **Emergency reroute** | Control-panel demo of mid-drive interruption |
@@ -305,7 +319,7 @@ ros2 launch robot_workshop delivery_scenario.launch.py scenario:=emergency algor
 
 Stop one scenario with `Ctrl+C` before launching another.
 
-## Testing and Evaluation
+## 📊 Testing and Evaluation
 
 ### PSO fitness function
 
@@ -346,7 +360,7 @@ cd src/robot_workshop
 python3 -m pytest test -q --ignore=test/test_flake8.py --ignore=test/test_pep257.py --ignore=test/test_copyright.py
 ```
 
-The three ignored files are the ament linters (they need a full colcon environment). Everything else—planner, task queue, scenarios, RL, hybrid switching, NL order parser, and swarm—runs in a few seconds.
+The three ignored files are the ament linters (they need a full colcon environment). The command covers planning, task queues, scenarios, RL, hybrid switching, order parsing, and fleet coordination.
 
 ### Logs
 
@@ -356,15 +370,15 @@ The three ignored files are the ament linters (they need a full colcon environme
 | `~/.ros/log/` | ROS 2 launch and node output |
 | `slam_results/` | Mapping evaluation files |
 
-## Known Limitations
+## ⚠ Known Limitations
 
-- Human agents follow scripted paths and may walk into a stationary robot.
+- BEMO can stop for a pedestrian. The pedestrian may keep walking straight into BEMO. Our simulated staff follow scripted paths.
 - A collision-free planned path does not guarantee collision-free execution, especially through tight doorways.
 - Full Gazebo runs can vary between executions due to localization, control timing, and physics jitter, even when the search algorithm itself is deterministic.
-- The RL controllers (`controller:=ddqn|ppo`) are not collision-free on their own; the safety layer described in [Reinforcement Learning Controller](#reinforcement-learning-controller) handles emergency stops, wall guards, and stall recovery. Both shipped models were trained at 0.35 m/s by `results/rl/experiments/retrain_035/train_all.py` (which uses `tools/train_24sector.py`); `train_shipped.py` reproduces just those two.
+- The RL controllers (`controller:=ddqn|ppo`) are not collision-free on their own; the safety layer described in [Reinforcement Learning Controller](#-reinforcement-learning-controller) handles emergency stops, wall guards, and stall recovery. Both shipped models were trained at 0.35 m/s by `results/rl/experiments/retrain_035/train_all.py` (which uses `tools/train_24sector.py`); `train_shipped.py` reproduces just those two.
 - Training episodes cap at 450 steps of 0.1 s, so at 0.35 m/s a policy can travel at most 15.75 m. Once you factor in turning, legs longer than ~13 m basically can't finish in training, so the policies saw fewer long corridor sprints than the full hospital actually has.
 
-## Troubleshooting
+## 🛠 Troubleshooting
 
 | Problem | What to check |
 | --- | --- |
